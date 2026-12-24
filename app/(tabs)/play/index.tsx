@@ -169,15 +169,19 @@ export default function CombatTrackerScreen() {
 
   // Restore sessionCharacterId after a remount during an active session.
   // Component state resets to null on remount; this re-derives the key so
-  // auto-save and handleEndCombat can find the correct Firestore document.
+  // auto-save and handlePause can find the correct Firestore document.
+  // Match by character ID rather than assuming exactly one session exists —
+  // multiple characters can each have a paused session simultaneously.
   useEffect(() => {
     if (!userId || sessionCharacterId !== null || currentHP === null) return;
+    const charId = character?.info.firebaseId ?? character?.info.id;
+    if (!charId) return;
     PlaySessionService.listActiveSessionCharacterIds(userId)
       .then((ids) => {
-        if (ids.length === 1) setSessionCharacterId(ids[0]);
+        if (ids.includes(charId)) setSessionCharacterId(charId);
       })
       .catch(() => {});
-  }, [userId, sessionCharacterId, currentHP]);
+  }, [userId, sessionCharacterId, currentHP, character]);
 
   // Auto-save: flush pending write when app goes to background
   useEffect(() => {
@@ -357,6 +361,9 @@ export default function CombatTrackerScreen() {
                   }),
                 );
                 setSessionCharacterId(characterId);
+                // Keep activeSessionIds current so the picker shows Resume
+                // after the player pauses this newly-created session.
+                setActiveSessionIds((ids) => [...new Set([...ids, characterId])]);
               } catch (err) {
                 showAlert('Error', 'Failed to start session. Please try again.');
               }
@@ -395,11 +402,13 @@ export default function CombatTrackerScreen() {
   );
 
   const handlePause = useCallback(async () => {
-    // Flush any pending debounced writes first so Firestore has the latest
-    // spell slots, resource pools, and buffs before we clear Redux state.
-    await PlaySessionService.flushPendingUpdate().catch((error) => {
-      console.error('Failed to flush play session on pause', error);
-    });
+    // Flush any pending debounced writes so Firestore has the latest spell
+    // slots, resource pools, and buffs before we clear Redux state. Cap the
+    // wait at 5 s so an offline write does not block the picker indefinitely.
+    await Promise.race([
+      PlaySessionService.flushPendingUpdate(),
+      new Promise<void>((resolve) => setTimeout(resolve, 5000)),
+    ]);
 
     // The session owns hit points while it runs; the character document owns
     // them between sessions. Write the result back so the character sheet and
