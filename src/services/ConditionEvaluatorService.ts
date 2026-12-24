@@ -51,7 +51,7 @@ export class ConditionEvaluatorService {
 
     if (maxArmor === 'light') return maxEquippedWeight === 0;
     if (maxArmor === 'medium') return maxEquippedWeight <= 1;
-    // maxArmor === 'heavy' or unspecified — always satisfied
-    return true;
+    if (maxArmor === 'heavy' || maxArmor === undefined) return true;
+    return false;
   }
 }

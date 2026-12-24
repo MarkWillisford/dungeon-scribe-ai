@@ -106,6 +106,16 @@ describe('ConditionEvaluatorService', () => {
         ];
         expect(ConditionEvaluatorService.evaluate(lightOnlyCondition, c)).toBe(true);
       });
+
+      test('unrecognised maxArmor value rejects the condition', () => {
+        const char = withEquippedArmor(createTestCharacter(), 'light');
+        const condition: EffectCondition = {
+          type: 'armor_type',
+          params: { maxArmor: 'ligth' },
+          description: 'Typo in maxArmor',
+        };
+        expect(ConditionEvaluatorService.evaluate(condition, char)).toBe(false);
+      });
     });
 
     describe('unrecognised condition types', () => {
