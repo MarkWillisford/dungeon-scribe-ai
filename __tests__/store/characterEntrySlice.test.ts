@@ -1136,6 +1136,7 @@ describe('characterEntrySlice — classes', () => {
     function makeCavalierBase() {
       return makeClass('cls-1', {
         name: 'Cavalier',
+        level: 3,
         classFeatures: [
           { name: 'Mount', level: 1, description: 'You have a mount.', effects: [] },
           { name: 'Order', level: 1, description: 'You belong to an order.', effects: [] },

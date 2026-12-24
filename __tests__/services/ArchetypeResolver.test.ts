@@ -93,7 +93,7 @@ describe('resolveArchetype', () => {
     expect(feat.level).toBe(1);
     expect(feat.shortDescription).toBe('+1 dodge AC');
     expect(feat.activationMode).toBe('passive');
-    expect(feat.effects).toHaveLength(1);
+    expect(feat.effects).toEqual([{ type: 'flat', stat: 'ac', value: 1, bonusType: 'dodge' }]);
   });
 
   it('defaults effects to [] when ClassFeatureData.effects is undefined', () => {

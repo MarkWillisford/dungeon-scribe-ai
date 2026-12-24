@@ -459,7 +459,9 @@ function applyGrantsCompanionFormula(spec: GrantsCompanionSpec, characterLevel: 
 }
 
 function effectiveLevelFromClass(classEntry: ClassEntry): number {
-  const archetypes = classEntry.archetypes?.map((a) => a.name) ?? classEntry.archetype ?? [];
+  const archetypes =
+    classEntry.archetypes?.map((a) => a.name) ??
+    (classEntry.archetypeName ? [classEntry.archetypeName] : (classEntry.archetype ?? []));
   switch (classEntry.name) {
     case 'Druid':
       return classEntry.level;

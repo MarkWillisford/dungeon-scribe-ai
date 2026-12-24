@@ -152,16 +152,23 @@ export class FirebaseCharacterService {
       if (cls.archetypes !== undefined) return cls;
 
       if (cls.archetypeId !== undefined || cls.archetypeName !== undefined) {
+        const scalarEntry = {
+          id: cls.archetypeId ?? cls.archetypeName ?? '',
+          name: cls.archetypeName ?? cls.archetypeId ?? '',
+          replacedFeatures: [] as string[],
+          modifiedFeatures: [] as string[],
+        };
+        const arrayEntries = (cls.archetype ?? [])
+          .filter((name) => name !== scalarEntry.name)
+          .map((name) => ({
+            id: name,
+            name,
+            replacedFeatures: [] as string[],
+            modifiedFeatures: [] as string[],
+          }));
         return {
           ...cls,
-          archetypes: [
-            {
-              id: cls.archetypeId ?? cls.archetypeName ?? '',
-              name: cls.archetypeName ?? cls.archetypeId ?? '',
-              replacedFeatures: [] as string[],
-              modifiedFeatures: [] as string[],
-            },
-          ],
+          archetypes: [scalarEntry, ...arrayEntries],
         };
       }
 

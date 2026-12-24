@@ -786,6 +786,7 @@ const characterEntrySlice = createSlice({
         // Clear the new archetypes array whenever the deprecated fields are cleared.
         if (!action.payload.archetypeId && !action.payload.archetypeName) {
           cls.archetypes = [];
+          cls.archetype = [];
         }
         state.isDirty = true;
       }
@@ -804,22 +805,26 @@ const characterEntrySlice = createSlice({
       const cls = state.character.classes.classes.find((c) => (c.id ?? c.name) === classId);
       if (!cls) return;
 
-      const baseAsFeatures = baseFeatures.map((f) => ({
-        id: f.id,
-        name: f.name,
-        description: f.description,
-        shortDescription: f.shortDescription,
-        activationMode: f.activationMode,
-        level: f.level,
-        effects: f.effects ?? [],
-        resourcePool: f.resourcePool,
-        activationCost: f.activationCost,
-        maintenanceCost: f.maintenanceCost,
-      }));
+      const baseAsFeatures = baseFeatures
+        .filter((f) => f.level <= cls.level)
+        .map((f) => ({
+          id: f.id,
+          name: f.name,
+          description: f.description,
+          shortDescription: f.shortDescription,
+          activationMode: f.activationMode,
+          level: f.level,
+          effects: f.effects ?? [],
+          resourcePool: f.resourcePool,
+          activationCost: f.activationCost,
+          maintenanceCost: f.maintenanceCost,
+        }));
 
-      const resolution = resolveArchetype(baseAsFeatures, archetype);
-      cls.classFeatures = resolution.features;
+      const startFeatures = baseFeatures.length > 0 ? baseAsFeatures : cls.classFeatures;
+      const resolution = resolveArchetype(startFeatures, archetype);
+      cls.classFeatures = resolution.features.filter((f) => f.level <= cls.level);
       cls.archetypes = [
+        ...(cls.archetypes ?? []).filter((a) => a.id !== archetypeId),
         {
           id: archetypeId,
           name: archetype.name,
@@ -827,7 +832,8 @@ const characterEntrySlice = createSlice({
           modifiedFeatures: archetype.modifiedFeatures,
         },
       ];
-      // Keep deprecated fields in sync for backward compat consumers.
+      cls.archetype = [];
+      // Keep deprecated scalar fields in sync for backward compat consumers.
       cls.archetypeId = archetypeId;
       cls.archetypeName = archetype.name;
       state.isDirty = true;
