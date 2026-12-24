@@ -8,12 +8,19 @@ import {
   SavedBuff,
 } from '@/types/buff';
 import type { PlaySessionDoc } from '@/types/playSession';
+import type { Condition } from '@/types/character';
 import type { ResourcePool } from '@/types/resources';
 import { NonLethalService } from '@/services/NonLethalService';
 
 interface CombatState {
   // Session buffs (lost when combat ends or app closes)
   activeBuffs: Buff[];
+
+  // Manually toggled conditions (Shaken, Sickened, etc.) — session-scoped
+  activeConditions: Condition[];
+  // ID of the character that owns the active session, used to avoid applying
+  // session conditions to a different character loaded while in-session.
+  sessionCharacterId: string | null;
 
   // Combat ability toggles
   combatAbilities: CombatAbilityState;
@@ -63,6 +70,8 @@ const defaultCombatAbilities: CombatAbilityState = {
 
 const initialState: CombatState = {
   activeBuffs: [],
+  activeConditions: [],
+  sessionCharacterId: null,
   combatAbilities: defaultCombatAbilities,
   currentHP: null,
   tempHP: 0,
@@ -115,6 +124,12 @@ const combatSlice = createSlice({
 
     clearAllBuffs(state) {
       state.activeBuffs = [];
+    },
+
+    // ---- Session conditions ----
+
+    setSessionConditions(state, action: PayloadAction<Condition[]>) {
+      state.activeConditions = action.payload;
     },
 
     // ---- Combat abilities ----
@@ -381,6 +396,8 @@ const combatSlice = createSlice({
 
     resetCombat(state) {
       state.activeBuffs = [];
+      state.activeConditions = [];
+      state.sessionCharacterId = null;
       state.combatAbilities = { ...defaultCombatAbilities };
       state.currentHP = null;
       state.tempHP = 0;
@@ -421,6 +438,7 @@ const combatSlice = createSlice({
          */
         tempHP?: number;
         pools?: ResourcePool[];
+        characterId?: string;
       }>,
     ) {
       state.currentHP = action.payload.currentHP ?? action.payload.maxHP;
@@ -433,6 +451,8 @@ const combatSlice = createSlice({
       state.isStabilized = false;
       state.pendingStabilizationPrompt = false;
       state.activeBuffs = [];
+      state.activeConditions = [];
+      state.sessionCharacterId = action.payload.characterId ?? null;
       state.combatAbilities = { ...defaultCombatAbilities };
       state.round = 0;
       state.resourcePools = {};
@@ -445,10 +465,12 @@ const combatSlice = createSlice({
 
     initFromSession(state, action: PayloadAction<PlaySessionDoc>) {
       const s = action.payload;
+      state.sessionCharacterId = s.characterId;
       state.currentHP = s.currentHP;
       state.tempHP = s.tempHP;
       state.nonlethalDamage = s.nonlethalDamage;
       state.activeBuffs = s.activeBuffs.map((buff) => ({ ...buff }));
+      state.activeConditions = Array.isArray(s.activeConditions) ? [...s.activeConditions] : [];
       const raw = (s.combatAbilities ?? {}) as unknown as Record<string, unknown>;
       let activeToggles: Record<string, boolean> = {};
       if (raw.activeToggles && typeof raw.activeToggles === 'object') {
@@ -560,6 +582,7 @@ export const {
   toggleBuff,
   updateBuffDuration,
   clearAllBuffs,
+  setSessionConditions,
   toggleCombatAbility,
   initHP,
   setCurrentHP,
