@@ -18,6 +18,9 @@ interface CombatState {
 
   // Manually toggled conditions (Shaken, Sickened, etc.) — session-scoped
   activeConditions: Condition[];
+  // ID of the character that owns the active session, used to avoid applying
+  // session conditions to a different character loaded while in-session.
+  sessionCharacterId: string | null;
 
   // Combat ability toggles
   combatAbilities: CombatAbilityState;
@@ -68,6 +71,7 @@ const defaultCombatAbilities: CombatAbilityState = {
 const initialState: CombatState = {
   activeBuffs: [],
   activeConditions: [],
+  sessionCharacterId: null,
   combatAbilities: defaultCombatAbilities,
   currentHP: null,
   tempHP: 0,
@@ -393,6 +397,7 @@ const combatSlice = createSlice({
     resetCombat(state) {
       state.activeBuffs = [];
       state.activeConditions = [];
+      state.sessionCharacterId = null;
       state.combatAbilities = { ...defaultCombatAbilities };
       state.currentHP = null;
       state.tempHP = 0;
@@ -433,6 +438,7 @@ const combatSlice = createSlice({
          */
         tempHP?: number;
         pools?: ResourcePool[];
+        characterId?: string;
       }>,
     ) {
       state.currentHP = action.payload.currentHP ?? action.payload.maxHP;
@@ -446,6 +452,7 @@ const combatSlice = createSlice({
       state.pendingStabilizationPrompt = false;
       state.activeBuffs = [];
       state.activeConditions = [];
+      state.sessionCharacterId = action.payload.characterId ?? null;
       state.combatAbilities = { ...defaultCombatAbilities };
       state.round = 0;
       state.resourcePools = {};
@@ -458,6 +465,7 @@ const combatSlice = createSlice({
 
     initFromSession(state, action: PayloadAction<PlaySessionDoc>) {
       const s = action.payload;
+      state.sessionCharacterId = s.characterId;
       state.currentHP = s.currentHP;
       state.tempHP = s.tempHP;
       state.nonlethalDamage = s.nonlethalDamage;

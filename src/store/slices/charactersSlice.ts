@@ -64,10 +64,18 @@ export const fetchCharacter = createAsyncThunk<Character, string>(
       // If there is an active play session with conditions, merge them back so a
       // sheet reload doesn't silently clear toggled conditions.
       const state = getState() as {
-        combat?: { currentHP: number | null; activeConditions: Condition[] };
+        combat?: {
+          currentHP: number | null;
+          activeConditions: Condition[];
+          sessionCharacterId: string | null;
+        };
       };
       const sessionConditions = state.combat?.activeConditions ?? [];
-      if ((state.combat?.currentHP ?? null) !== null && sessionConditions.length > 0) {
+      const sessionCharId = state.combat?.sessionCharacterId;
+      if (
+        (state.combat?.currentHP ?? null) !== null &&
+        (sessionCharId == null || sessionCharId === characterId)
+      ) {
         return {
           ...character,
           conditions: { ...character.conditions, activeConditions: sessionConditions },

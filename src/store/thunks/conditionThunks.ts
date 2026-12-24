@@ -42,9 +42,9 @@ export const toggleCondition =
 export const restoreSessionConditions =
   () => (dispatch: AppDispatch, getState: () => RootState) => {
     const state = getState();
-    const sessionConditions = state.combat.activeConditions;
-    if (sessionConditions.length === 0) return;
+    if (state.combat.currentHP === null) return;
 
+    const sessionConditions = state.combat.activeConditions;
     const character = state.characters.activeCharacter;
     if (!character) return;
 

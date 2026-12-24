@@ -128,16 +128,29 @@ describe('toggleCondition thunk', () => {
 
 describe('restoreSessionConditions thunk', () => {
   beforeEach(() => {
+    (ModifierPipelineService.recalculate as jest.Mock).mockClear();
     (ModifierPipelineService.recalculate as jest.Mock).mockImplementation((char: Character) => ({
       ...char,
       _recalculated: true,
     }));
   });
 
-  it('does nothing when no session conditions', () => {
+  it('does nothing when no active session', () => {
     const character = makeCharacter([]);
     const { dispatch } = runThunk(restoreSessionConditions(), makeState(character, []));
     expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('clears character conditions when session is active with empty conditions', () => {
+    const character = makeCharacter([makeCondition('Shaken')]);
+    const state = {
+      characters: { activeCharacter: character, characters: [], loading: false, error: null },
+      combat: { currentHP: 30, activeConditions: [] },
+    } as unknown as import('@store/store').RootState;
+    const { dispatch } = runThunk(restoreSessionConditions(), state);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    const updatedChar = (dispatch.mock.calls[0][0] as { payload: Character }).payload;
+    expect(updatedChar.conditions.activeConditions).toHaveLength(0);
   });
 
   it('does nothing when no active character', () => {

@@ -174,10 +174,13 @@ describe('PlaySessionService', () => {
       expect(result!.round).toBe(0);
     });
 
-    it('deserializes activeConditions from the stored array', async () => {
-      const session = makeSessionDoc({
-        activeConditions: [{ name: 'Shaken', description: 'penalty to attacks', effects: [] }],
-      });
+    it('deserializes activeConditions from the stored array preserving all fields', async () => {
+      const storedCondition = {
+        name: 'Shaken',
+        description: 'penalty to attacks',
+        effects: [{ type: 'attack', value: -2 }],
+      };
+      const session = makeSessionDoc({ activeConditions: [storedCondition] });
       mockFirestore.getDoc.mockResolvedValue({
         exists: () => true,
         id: 'char-1',
@@ -186,7 +189,7 @@ describe('PlaySessionService', () => {
 
       const result = await PlaySessionService.get('user-1', 'char-1');
       expect(result!.activeConditions).toHaveLength(1);
-      expect(result!.activeConditions[0].name).toBe('Shaken');
+      expect(result!.activeConditions[0]).toEqual(storedCondition);
     });
 
     it('defaults activeConditions to empty array when field is missing', async () => {

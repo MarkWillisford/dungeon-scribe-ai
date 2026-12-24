@@ -53,7 +53,11 @@ export const saveCharacter = createAsyncThunk<
     // saving from Character Entry doesn't silently clear toggled conditions.
     const combatState = getState().combat;
     const sessionConditions = combatState?.activeConditions ?? [];
-    if ((combatState?.currentHP ?? null) !== null && sessionConditions.length > 0) {
+    const sessionCharId = combatState?.sessionCharacterId;
+    if (
+      (combatState?.currentHP ?? null) !== null &&
+      (sessionCharId == null || sessionCharId === savedCharacterId)
+    ) {
       return {
         ...saved,
         conditions: { ...saved.conditions, activeConditions: sessionConditions },

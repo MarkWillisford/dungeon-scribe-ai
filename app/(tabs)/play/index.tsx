@@ -359,6 +359,7 @@ export default function CombatTrackerScreen() {
                     nonlethalDamage: charNonlethal,
                     tempHP: charTempHP,
                     pools,
+                    characterId,
                   }),
                 );
                 setSessionCharacterId(characterId);
