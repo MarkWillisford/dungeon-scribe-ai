@@ -386,7 +386,13 @@ export class ModifierPipelineService {
             ? { ...effect.activation, active: !!grant.active }
             : undefined;
 
-          effects.push({ ...effect, target, source: item.name, activation });
+          effects.push({
+            ...effect,
+            target,
+            source: item.name,
+            activation,
+            verificationStatus: effect.verificationStatus ?? featDef.verificationStatus,
+          });
         }
       }
     }

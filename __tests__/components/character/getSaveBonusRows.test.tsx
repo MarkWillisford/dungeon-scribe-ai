@@ -23,15 +23,24 @@ describe('getSaveBonusRows', () => {
     expect(getSaveBonusRows(emptyBreakdown(), bd)).toHaveLength(0);
   });
 
-  test('skips UNTYPED bonuses (they go in the misc field)', () => {
+  test('includes UNTYPED bonuses so their flags are visible', () => {
     const bd: StatBreakdown = {
       base: 0,
       bonuses: [
-        { type: BonusType.UNTYPED, value: 2, source: 'A', stacked: true, conditional: false },
+        {
+          type: BonusType.UNTYPED,
+          value: 2,
+          source: 'A',
+          stacked: true,
+          conditional: false,
+          verificationStatus: 'needs_review',
+        },
       ],
       total: 2,
     };
-    expect(getSaveBonusRows(emptyBreakdown(), bd)).toHaveLength(0);
+    const rows = getSaveBonusRows(emptyBreakdown(), bd);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].unverified).toBe(true);
   });
 
   test('aggregates typed stacked bonuses into one row per type', () => {
