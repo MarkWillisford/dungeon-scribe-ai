@@ -19,9 +19,13 @@ export function preparedSpellKey(spell: PreparedSpell): string {
  * string keys pointing into the prepared spells array). New sessions use
  * `preparedSpellKey(spell)` as the key and a numeric cast count as the value.
  *
- * Detection: if every key is a pure integer string the input is treated as
- * legacy. Mixed or non-numeric keys are treated as already-migrated data
- * (values are still normalised from boolean to number).
+ * Each key is migrated individually: numeric keys are converted to stable spell
+ * keys; non-numeric keys are already stable and are passed through with value
+ * normalisation. This handles mixed maps written by older clients into a
+ * partially-migrated session.
+ *
+ * Legacy boolean `true` maps to the spell's full prepared count so that a spell
+ * marked fully-cast in the old UI is still shown as fully cast after migration.
  *
  * This must be called at the app layer (Play screen / session load) where both
  * the session document and the character's prepared spells are available.
@@ -33,22 +37,17 @@ export function migrateIndexKeyedCastMarks(
   const keys = Object.keys(legacy);
   if (keys.length === 0) return {};
 
-  const isLegacy = keys.every((k) => /^\d+$/.test(k));
-
-  if (!isLegacy) {
-    // Already using stable keys — just ensure values are numbers
-    return Object.fromEntries(
-      Object.entries(legacy).map(([k, v]) => [k, typeof v === 'boolean' ? (v ? 1 : 0) : v]),
-    );
-  }
-
   const result: Record<string, number> = {};
-  for (const [indexStr, castValue] of Object.entries(legacy)) {
-    const index = parseInt(indexStr, 10);
-    const spell = preparedSpells[index];
-    if (spell) {
-      const key = preparedSpellKey(spell);
-      result[key] = typeof castValue === 'boolean' ? (castValue ? 1 : 0) : castValue;
+  for (const [k, v] of Object.entries(legacy)) {
+    if (/^\d+$/.test(k)) {
+      const spell = preparedSpells[parseInt(k, 10)];
+      if (spell) {
+        const stableKey = preparedSpellKey(spell);
+        const count = typeof v === 'boolean' ? (v ? spell.prepared : 0) : v;
+        result[stableKey] = (result[stableKey] ?? 0) + count;
+      }
+    } else {
+      result[k] = typeof v === 'boolean' ? (v ? 1 : 0) : v;
     }
   }
   return result;

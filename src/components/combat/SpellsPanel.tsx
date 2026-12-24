@@ -287,7 +287,7 @@ function PreparedView({
               <Text style={[styles.spellMeta, { color: colors.text.tertiary }]}>
                 {spell.domain ? `${spell.domain} · ` : ''}
                 {spellLevel === 0 ? 'Cantrip' : `Level ${spellLevel}`}
-                {isMulti ? ` (${castCount}/${spell.prepared} cast)` : ''}
+                {isMulti ? ` (${Math.min(castCount, spell.prepared)}/${spell.prepared} cast)` : ''}
               </Text>
             </View>
 

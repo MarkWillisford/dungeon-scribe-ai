@@ -102,9 +102,15 @@ describe('migrateIndexKeyedCastMarks', () => {
     expect(result['Fireball|3|wizard|']).toBeUndefined();
   });
 
-  it('converts boolean true to 1', () => {
+  it('converts boolean true to the spell prepared count (single-prepared)', () => {
     const result = migrateIndexKeyedCastMarks(spells, { '0': true });
     expect(result['Magic Missile|1|wizard|']).toBe(1);
+  });
+
+  it('converts boolean true to the full prepared count for multi-prepared spells', () => {
+    const multiSpells = [makeSpell('Fireball', 'wizard', 3, undefined, 2)];
+    const result = migrateIndexKeyedCastMarks(multiSpells, { '0': true });
+    expect(result['Fireball|3|wizard|']).toBe(2);
   });
 
   it('converts boolean false to 0', () => {
@@ -139,11 +145,12 @@ describe('migrateIndexKeyedCastMarks', () => {
     expect(result['Fireball|3|wizard|']).toBe(1);
   });
 
-  it('treats data as legacy only when ALL keys are numeric', () => {
-    // mixed: has both numeric and non-numeric → treated as already stable
+  it('migrates numeric keys individually in mixed maps', () => {
+    // mixed: numeric key 0 (Magic Missile) alongside an already-stable key
     const mixed = { '0': 1, 'some|key': 1 };
     const result = migrateIndexKeyedCastMarks(spells, mixed);
-    expect(result['0']).toBe(1);
+    expect(result['Magic Missile|1|wizard|']).toBe(1);
     expect(result['some|key']).toBe(1);
+    expect(result['0']).toBeUndefined();
   });
 });

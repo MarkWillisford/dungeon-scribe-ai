@@ -327,6 +327,20 @@ describe('SpellsPanel — multi-prepared spell', () => {
     if (btn?.props?.onPress) btn.props.onPress();
     expect(onCast).toHaveBeenCalledWith(spellKey, 2);
   });
+
+  it('clamps displayed cast count to prepared quantity when stored count exceeds it', () => {
+    // Stored castCount=3 but spell was later reduced to prepared=2
+    const { getByText } = render(
+      <SpellsPanel
+        {...makeProps({
+          pools: [wizardPool],
+          preparedSpells: [multiSpell],
+          preparedSpellsCast: { [spellKey]: 3 },
+        })}
+      />,
+    );
+    expect(getByText('(2/2 cast)')).toBeTruthy();
+  });
 });
 
 // ----------------------------------------------------------------
