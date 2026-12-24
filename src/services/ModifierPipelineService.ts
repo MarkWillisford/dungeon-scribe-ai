@@ -191,6 +191,7 @@ export class ModifierPipelineService {
         for (const effect of feature.effects) {
           effects.push({
             ...effect,
+            source: feature.name,
             verificationStatus: effect.verificationStatus ?? feature.verificationStatus,
           });
         }
