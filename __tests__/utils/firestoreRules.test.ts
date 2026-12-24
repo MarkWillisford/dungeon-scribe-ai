@@ -40,11 +40,12 @@ function ruleCollectionNames(rules: string): Set<string> {
 
 /** Extract the body of a specific subcollection match block. */
 function userSubcollectionRuleBody(rules: string, subcollection: string): string | null {
-  // Match: match /users/{userId}/<subcollection>/{docId} { ... }
+  // Strip // line comments first so commented-out match blocks cannot satisfy assertions.
+  const stripped = rules.replace(/\/\/[^\n]*/g, '');
   const re = new RegExp(
     `match\\s+/users/\\{userId\\}/${subcollection}/\\{[^}]*\\}\\s*\\{([^}]*)\\}`,
   );
-  const m = re.exec(rules);
+  const m = re.exec(stripped);
   return m ? m[1] : null;
 }
 
@@ -58,14 +59,16 @@ describe('firestore.rules — users/{userId}/rulesets/{rulesetId} owner-only rul
 
   it('grants read access only to the owner', () => {
     const body = userSubcollectionRuleBody(rules, 'rulesets');
-    expect(body).toMatch(/allow\s+.*\bread\b/);
-    expect(body).toMatch(/isUser\(userId\)/);
+    const readClauses = (body ?? '').match(/allow\b[^;]*\bread\b[^;]*;/g) ?? [];
+    expect(readClauses.length).toBeGreaterThan(0);
+    readClauses.forEach((c) => expect(c).toMatch(/isUser\(userId\)/));
   });
 
   it('grants write access only to the owner', () => {
     const body = userSubcollectionRuleBody(rules, 'rulesets');
-    expect(body).toMatch(/allow\s+.*\bwrite\b/);
-    expect(body).toMatch(/isUser\(userId\)/);
+    const writeClauses = (body ?? '').match(/allow\b[^;]*\bwrite\b[^;]*;/g) ?? [];
+    expect(writeClauses.length).toBeGreaterThan(0);
+    writeClauses.forEach((c) => expect(c).toMatch(/isUser\(userId\)/));
   });
 
   it('does not grant unconditional access', () => {
