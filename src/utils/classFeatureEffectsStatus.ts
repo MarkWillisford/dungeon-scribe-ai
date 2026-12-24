@@ -14,16 +14,16 @@ import type { EffectsStatus } from '@/data/classes/types';
 const NUMERIC_BONUS_PATTERNS: RegExp[] = [
   // Explicit +N adjacent to a PF1e bonus type keyword
   /\+\d+\s+(?:alchemical|armor|circumstance|competence|deflection|dodge|enhancement|inherent|insight|luck|morale|natural|profane|racial|resistance|sacred|shield|size|trait|untyped|competence)\s+bonus/i,
-  // Generic "+N bonus to" or "grants a +N"
-  /(?:gain(?:s)?|grant(?:s)?|provide(?:s)?|receive(?:s)?|add(?:s)?)\s+(?:a\s+)?(?:[\+\-])?\d+/i,
+  // Generic "grants a +N" — sign required to avoid matching resource quantities like "gains 3 uses"
+  /(?:gain(?:s)?|grant(?:s)?|provide(?:s)?|receive(?:s)?|add(?:s)?)\s+(?:a\s+)?[\+\-]\d+/i,
   // "+N to [stat-like word]"
   /\+\d+\s+to\s+(?:your\s+)?(?:AC|attack|damage|saves?|initiative|CMB|CMD|skill|check|roll|hit\s+points?|speed|fly\s+speed|swim\s+speed|climb\s+speed)/i,
   // "bonus equal to your [ability] modifier" (adds variable numeric value)
   /bonus\s+equal\s+to\s+(?:your|their|his|her|the)\s+/i,
   // "adds your [ability] modifier to" or "plus your [ability] modifier"
   /(?:adds?|plus)\s+(?:your|their|his|her)\s+\w+\s+modifier/i,
-  // "increases [stat] by N" or "increases your [stat]"
-  /increases?\s+(?:your\s+|the\s+|by\s+\d)/i,
+  // "increases [stat] by N" — requires a numeric amount to avoid matching "increases your ability to…"
+  /increases?\s+(?:[\w\s]+\s+)?by\s+\d/i,
   // Bare "+N" followed immediately by a stat or save name
   /\+\d+\s+(?:on\s+)?(?:Fortitude|Reflex|Will|fort|ref|will|perception|bluff|diplomacy|intimidate|stealth)\s+(?:saves?|checks?)?/i,
 ];

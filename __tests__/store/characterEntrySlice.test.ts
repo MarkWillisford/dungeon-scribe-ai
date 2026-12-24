@@ -4451,6 +4451,7 @@ describe('characterEntrySlice — flaws', () => {
         }),
       );
       const bonus = state.character.manualFeatureBonuses?.[0];
+      expect(bonus?.classEntryId).toBe('fighter');
       expect(bonus?.featureName).toBe('Bravery');
       expect(bonus?.bonusType).toBe(BonusType.MORALE);
       expect(bonus?.target).toBe('save.will');

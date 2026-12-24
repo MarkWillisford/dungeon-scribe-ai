@@ -57,8 +57,6 @@ const STAT_TARGET_OPTIONS: PickerOption[] = [
   { label: 'Attack (melee)', value: 'attack.melee' },
   { label: 'Attack (ranged)', value: 'attack.ranged' },
   { label: 'Attack (all)', value: 'attack.all' },
-  { label: 'Damage (melee)', value: 'damage.melee' },
-  { label: 'Damage (ranged)', value: 'damage.ranged' },
   { label: 'Initiative', value: 'initiative' },
   { label: 'CMB', value: 'cmb' },
   { label: 'CMD', value: 'cmd' },
@@ -273,7 +271,7 @@ export function ClassFeatureGapsSection({ entry }: ClassFeatureGapsSectionProps)
         if (!cancelled) setUnmodelledFeatures(unmodelled);
       })
       .catch(() => {
-        // Silently ignore — gaps section is a best-effort enhancement
+        if (!cancelled) setUnmodelledFeatures([]);
       });
     return () => {
       cancelled = true;
