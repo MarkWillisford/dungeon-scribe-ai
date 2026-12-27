@@ -1454,8 +1454,8 @@ describe('ModifierPipelineService', () => {
   });
 
   describe('getBreakdown: verificationStatus and conditionality', () => {
-    test('class feature with needs_review stamps verificationStatus on breakdown entry', () => {
-      const char = createTestCharacter();
+    test('class feature with needs_review stamps verificationStatus on breakdown entry', async () => {
+      const char = await createTestCharacter();
       char.classes.classes[0].classFeatures.push({
         name: 'Unreviewed Feature',
         description: 'A machine-generated class feature',
@@ -1478,8 +1478,8 @@ describe('ModifierPipelineService', () => {
       expect(entry?.verificationStatus).toBe('needs_review');
     });
 
-    test('class feature with verified status has verificationStatus: verified on breakdown entry', () => {
-      const char = createTestCharacter();
+    test('class feature with verified status has verificationStatus: verified on breakdown entry', async () => {
+      const char = await createTestCharacter();
       char.classes.classes[0].classFeatures.push({
         name: 'Verified Feature',
         description: 'A human-reviewed class feature',
@@ -1502,8 +1502,8 @@ describe('ModifierPipelineService', () => {
       expect(entry?.verificationStatus).toBe('verified');
     });
 
-    test('class feature without verificationStatus has undefined verificationStatus on breakdown entry', () => {
-      const char = createTestCharacter();
+    test('class feature without verificationStatus has undefined verificationStatus on breakdown entry', async () => {
+      const char = await createTestCharacter();
       char.classes.classes[0].classFeatures.push({
         name: 'Legacy Feature',
         description: 'No verificationStatus set',
@@ -1525,8 +1525,8 @@ describe('ModifierPipelineService', () => {
       expect(entry?.verificationStatus).toBeUndefined();
     });
 
-    test('effect with a non-always condition has conditional: true', () => {
-      const char = createTestCharacter();
+    test('effect with a non-always condition has conditional: true', async () => {
+      const char = await createTestCharacter();
       char.classes.classes[0].classFeatures.push({
         name: 'Flanking Feature',
         description: 'Bonus when flanking',
@@ -1553,8 +1553,8 @@ describe('ModifierPipelineService', () => {
       expect(entry?.conditional).toBe(true);
     });
 
-    test('effect without a condition has conditional: false', () => {
-      const char = createTestCharacter();
+    test('effect without a condition has conditional: false', async () => {
+      const char = await createTestCharacter();
       char.classes.classes[0].classFeatures.push({
         name: 'Always On Feature',
         description: 'Always active',
@@ -1576,8 +1576,8 @@ describe('ModifierPipelineService', () => {
       expect(entry?.conditional).toBe(false);
     });
 
-    test('feat verificationStatus is stamped onto breakdown entry', () => {
-      const char = createTestCharacter();
+    test('feat verificationStatus is stamped onto breakdown entry', async () => {
+      const char = await createTestCharacter();
       char.feats.feats.push({
         featId: 'lightning_reflexes',
         name: 'Lightning Reflexes',
@@ -1593,8 +1593,8 @@ describe('ModifierPipelineService', () => {
       expect(entry?.verificationStatus).toBe('needs_review');
     });
 
-    test('racial trait effect has undefined verificationStatus (unchanged behaviour)', () => {
-      const char = createTestCharacter();
+    test('racial trait effect has undefined verificationStatus (unchanged behaviour)', async () => {
+      const char = await createTestCharacter();
       char.info.race.traits.push({
         name: 'Stonecunning',
         description: 'Racial perception bonus',
