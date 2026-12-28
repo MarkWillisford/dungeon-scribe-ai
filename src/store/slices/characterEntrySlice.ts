@@ -775,7 +775,12 @@ const characterEntrySlice = createSlice({
 
     updateClassArchetype(
       state,
-      action: PayloadAction<{ id: string; archetypeId?: string; archetypeName?: string }>,
+      action: PayloadAction<{
+        id: string;
+        archetypeId?: string;
+        archetypeName?: string;
+        baseFeatures?: ClassFeatureData[];
+      }>,
     ) {
       const cls = state.character.classes.classes.find(
         (c) => (c.id ?? c.name) === action.payload.id,
@@ -785,6 +790,36 @@ const characterEntrySlice = createSlice({
         cls.archetypeName = action.payload.archetypeName;
         // Clear the new archetypes array whenever the deprecated fields are cleared.
         if (!action.payload.archetypeId && !action.payload.archetypeName) {
+          const { baseFeatures } = action.payload;
+          if (baseFeatures && baseFeatures.length > 0) {
+            // Restore base catalog features, keeping choice-granted/manual extras.
+            const baseNames = new Set(baseFeatures.map((f) => f.name));
+            const prevGrantedNames = new Set(
+              (cls.archetypes ?? []).flatMap((a) => a.grantedFeatures ?? []),
+            );
+            const extraFeatures = cls.classFeatures.filter(
+              (f) => !baseNames.has(f.name) && !prevGrantedNames.has(f.name),
+            );
+            const restoredBase = baseFeatures
+              .filter((f) => f.level <= cls.level)
+              .map((f) => ({
+                id: f.id,
+                name: f.name,
+                description: f.description,
+                shortDescription: f.shortDescription,
+                activationMode: f.activationMode,
+                level: f.level,
+                effects: f.effects ?? [],
+                resourcePool: f.resourcePool,
+                activationCost: f.activationCost,
+                maintenanceCost: f.maintenanceCost,
+              }));
+            const baseRestoredNames = new Set(restoredBase.map((f) => f.name));
+            cls.classFeatures = [
+              ...restoredBase,
+              ...extraFeatures.filter((f) => !baseRestoredNames.has(f.name)),
+            ];
+          }
           cls.archetypes = [];
           cls.archetype = [];
         }
@@ -820,16 +855,36 @@ const characterEntrySlice = createSlice({
           maintenanceCost: f.maintenanceCost,
         }));
 
-      const startFeatures = baseFeatures.length > 0 ? baseAsFeatures : cls.classFeatures;
-      const resolution = resolveArchetype(startFeatures, archetype);
-      cls.classFeatures = resolution.features.filter((f) => f.level <= cls.level);
+      if (baseFeatures.length > 0) {
+        // Catalog loaded: start from base, preserve choice-granted/manual features.
+        // Features not in the base catalog and not granted by the outgoing archetype are extras.
+        const baseNames = new Set(baseFeatures.map((f) => f.name));
+        const prevGrantedNames = new Set(
+          (cls.archetypes ?? []).flatMap((a) => a.grantedFeatures ?? []),
+        );
+        const extraFeatures = cls.classFeatures.filter(
+          (f) => !baseNames.has(f.name) && !prevGrantedNames.has(f.name),
+        );
+        const resolution = resolveArchetype(baseAsFeatures, archetype);
+        const resolvedNames = new Set(resolution.features.map((f) => f.name));
+        cls.classFeatures = [
+          ...resolution.features.filter((f) => f.level <= cls.level),
+          ...extraFeatures.filter((f) => f.level <= cls.level && !resolvedNames.has(f.name)),
+        ];
+      } else {
+        // Catalog not yet loaded: best-effort, apply archetype to current features.
+        const resolution = resolveArchetype(cls.classFeatures, archetype);
+        cls.classFeatures = resolution.features.filter((f) => f.level <= cls.level);
+      }
+
+      // Replace the archetype (single archetype per class for this PR; stacking is #404).
       cls.archetypes = [
-        ...(cls.archetypes ?? []).filter((a) => a.id !== archetypeId),
         {
           id: archetypeId,
           name: archetype.name,
           replacedFeatures: archetype.replacedFeatures,
           modifiedFeatures: archetype.modifiedFeatures,
+          grantedFeatures: archetype.newFeatures.map((f) => f.name),
         },
       ];
       cls.archetype = [];

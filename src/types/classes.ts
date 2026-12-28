@@ -70,6 +70,8 @@ export interface ClassEntry {
     name: string;
     replacedFeatures: string[];
     modifiedFeatures: string[];
+    /** Names of newFeatures the archetype added; used to undo when switching or clearing. */
+    grantedFeatures?: string[];
   }>;
 
   // Editor metadata — not used by the game engine

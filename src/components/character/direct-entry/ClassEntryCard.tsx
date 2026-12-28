@@ -1257,6 +1257,7 @@ export function ClassEntryCard({ entry, dragHandle }: ClassEntryCardProps) {
                 id: entry.id ?? entry.name,
                 archetypeId: undefined,
                 archetypeName: undefined,
+                baseFeatures: classData?.classFeatures ?? [],
               }),
             );
           }

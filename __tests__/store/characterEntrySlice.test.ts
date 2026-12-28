@@ -1287,6 +1287,89 @@ describe('characterEntrySlice — classes', () => {
       );
       expect(state.character.classes.classes[0].classFeatures).toHaveLength(before);
     });
+
+    it('replaces an existing archetype when a new one is applied', () => {
+      let state = reducer(makeInitialState(), addClass(makeCavalierBase()));
+      state = reducer(
+        state,
+        addClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-lore-warden',
+          archetype: {
+            name: 'Lore Warden',
+            className: 'Cavalier',
+            description: '',
+            replacedFeatures: [],
+            modifiedFeatures: [],
+            newFeatures: [],
+            source: 'APG',
+          },
+          baseFeatures: makeBaseFeatures(),
+        }),
+      );
+      state = reducer(
+        state,
+        addClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-daring-champion',
+          archetype: makeDaringChampionArchetype(),
+          baseFeatures: makeBaseFeatures(),
+        }),
+      );
+      const archetypes = state.character.classes.classes[0].archetypes;
+      expect(archetypes).toHaveLength(1);
+      expect(archetypes![0].id).toBe('cavalier-daring-champion');
+    });
+
+    it('preserves choice-granted features when applying an archetype', () => {
+      let state = reducer(makeInitialState(), addClass(makeCavalierBase()));
+      state = reducer(
+        state,
+        upsertClassChoice({
+          classId: 'cls-1',
+          choiceIndex: 0,
+          choice: { featureName: 'Order', takenAtLevel: 1, selection: 'Order of the Hammer' },
+          grantedFeature: { name: 'Hammer Blow', description: 'A powerful blow.', level: 1 },
+        }),
+      );
+      state = reducer(
+        state,
+        addClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-daring-champion',
+          archetype: makeDaringChampionArchetype(),
+          baseFeatures: makeBaseFeatures(),
+        }),
+      );
+      const names = state.character.classes.classes[0].classFeatures.map((f) => f.name);
+      expect(names).toContain('Hammer Blow');
+    });
+
+    it('restores base features and removes archetype features when cleared', () => {
+      let state = reducer(makeInitialState(), addClass(makeCavalierBase()));
+      state = reducer(
+        state,
+        addClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-daring-champion',
+          archetype: makeDaringChampionArchetype(),
+          baseFeatures: makeBaseFeatures(),
+        }),
+      );
+      state = reducer(
+        state,
+        updateClassArchetype({
+          id: 'cls-1',
+          archetypeId: undefined,
+          archetypeName: undefined,
+          baseFeatures: makeBaseFeatures(),
+        }),
+      );
+      const names = state.character.classes.classes[0].classFeatures.map((f) => f.name);
+      expect(names).toContain('Tactician');
+      expect(names).not.toContain('Panache');
+      expect(names).not.toContain('Precise Strike');
+    });
   });
 
   describe('updateClassArchetype clears archetypes array when both fields are undefined', () => {
