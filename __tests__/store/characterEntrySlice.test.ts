@@ -1261,6 +1261,7 @@ describe('characterEntrySlice — classes', () => {
 
     it('marks isDirty', () => {
       let state = reducer(makeInitialState(), addClass(makeCavalierBase()));
+      state = { ...state, isDirty: false };
       state = reducer(
         state,
         addClassArchetype({

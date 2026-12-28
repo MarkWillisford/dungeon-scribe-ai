@@ -8,8 +8,7 @@
  * should be tracked as a separate data cleanup ticket.
  */
 
-import { ALL_ARCHETYPES } from '@/data/classes/archetypes/index';
-import { ALL_EXPANDED_CLASSES } from '@/data/classes/index';
+import { ALL_ARCHETYPES, ALL_EXPANDED_CLASSES } from '@services/StaticGameDataConnector';
 import { checkGate } from '@services/ArchetypeResolver';
 
 describe('archetype CI lint: feature reference validation', () => {
@@ -28,7 +27,9 @@ describe('archetype CI lint: feature reference validation', () => {
     for (const archetype of ALL_ARCHETYPES) {
       const baseNames = classFeaturesByName.get(archetype.className);
       if (!baseNames) {
-        // Class not found in ALL_EXPANDED_CLASSES — skip (may be initiating/prestige variant).
+        failures.push(
+          `${archetype.className}/${archetype.name}: class "${archetype.className}" not found in ALL_EXPANDED_CLASSES`,
+        );
         continue;
       }
 

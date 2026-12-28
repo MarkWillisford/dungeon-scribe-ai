@@ -819,9 +819,9 @@ const characterEntrySlice = createSlice({
               ...restoredBase,
               ...extraFeatures.filter((f) => !baseRestoredNames.has(f.name)),
             ];
+            cls.archetypes = [];
+            cls.archetype = [];
           }
-          cls.archetypes = [];
-          cls.archetype = [];
         }
         state.isDirty = true;
       }
@@ -839,10 +839,13 @@ const characterEntrySlice = createSlice({
       const { classId, archetypeId, archetype, baseFeatures } = action.payload;
       const cls = state.character.classes.classes.find((c) => (c.id ?? c.name) === classId);
       if (!cls) return;
+      if (archetype.className.toLowerCase() !== cls.name.toLowerCase()) return;
 
-      // Safety net: reject the archetype if it clashes with any already-stored one.
-      // The picker prevents this path via disabledItems; the reducer enforces it.
-      const clashResult = checkClash(archetype, cls.archetypes ?? []);
+      // Safety net: reject the archetype if it clashes with any REMAINING (non-replaced)
+      // archetypes. Single archetype per class (this PR): any new archetype replaces all
+      // existing ones, so the remaining set is empty. For stacking (#404), pass the
+      // archetypes that will not be replaced.
+      const clashResult = checkClash(archetype, []);
       if (clashResult.status === 'clash-hardblock') return;
 
       const baseAsFeatures = baseFeatures

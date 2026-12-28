@@ -114,7 +114,12 @@ export function checkGate(
   for (const featureRef of featuresToCheck) {
     const { root } = parseFeatureRef(featureRef);
     if (!normalizedBaseNames.has(root)) {
-      return { passed: false, unresolvable: featureRef };
+      // Fallback: strip any parenthetical annotation so "Spells (domain spells only)"
+      // can resolve against a "Spells" base feature without disabling valid archetypes.
+      const prefix = normalizeFeatureName(featureRef.replace(/\s*\([^)]+\)$/, '').trim());
+      if (!normalizedBaseNames.has(prefix)) {
+        return { passed: false, unresolvable: featureRef };
+      }
     }
   }
   return { passed: true };
@@ -226,8 +231,8 @@ export function resolveArchetype(
   baseFeatures: ClassFeature[],
   archetype: ArchetypeData,
 ): ArchetypeResolution {
-  const replaced = new Set(archetype.replacedFeatures);
-  const filtered = baseFeatures.filter((f) => !replaced.has(f.name));
+  const replaced = new Set(archetype.replacedFeatures.map((r) => parseFeatureRef(r).root));
+  const filtered = baseFeatures.filter((f) => !replaced.has(normalizeFeatureName(f.name)));
   const added = archetype.newFeatures.map(featureDataToFeature);
   return {
     features: [...filtered, ...added],

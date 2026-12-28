@@ -39,7 +39,7 @@ import { type ClassChoiceDefinition } from '@/types/classChoices';
 import { type ClassChoice } from '@/types/classes';
 import { ArchetypePickerSheet, archetypeDocId } from './ArchetypePickerSheet';
 import type { ArchetypeData } from '@/data/classes/types';
-import { checkGate, checkClash } from '@/services/ArchetypeResolver';
+import { checkGate } from '@/services/ArchetypeResolver';
 import type { AnimalCompanionEntry } from '@/types/animalCompanions';
 import { makeCompanionInstanceId } from '@/utils/companionUtils';
 import { EidolonSection } from './EidolonSection';
@@ -1070,13 +1070,9 @@ export function ClassEntryCard({ entry, dragHandle }: ClassEntryCardProps) {
         }
       }
 
-      if (selectedArchetypes.length > 0) {
-        const clashResult = checkClash(archetype, selectedArchetypes);
-        if (clashResult.status === 'clash-hardblock' && clashResult.conflicts.length > 0) {
-          const first = clashResult.conflicts[0];
-          result[id] = `Conflicts with ${first.withArchetype} on ${first.feature}`;
-        }
-      }
+      // Single archetype per class: a new selection replaces all existing archetypes,
+      // so clash detection against the outgoing archetype is not applicable here.
+      // Clash detection will be restored for stacking (#404).
     }
     return result;
   }, [loadedArchetypes, entry.archetypes, entry.name, classData]);

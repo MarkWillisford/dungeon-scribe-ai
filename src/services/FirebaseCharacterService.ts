@@ -19,6 +19,7 @@ import type { TemplateFeature } from '@/types/templates';
 import { PRESET_PF1E_STANDARD } from '@config/rulesetPresets';
 import { ALL_CLASS_CHOICE_DEFINITIONS } from '@data/classChoiceDefinitions';
 import { CharacterService } from '@/services/CharacterService';
+import { normalizeFeatureName, parseFeatureRef } from '@/services/ArchetypeResolver';
 
 export class FirebaseCharacterService {
   private static readonly COLLECTION = 'characters';
@@ -260,11 +261,11 @@ export class FirebaseCharacterService {
       // Features intentionally removed by an applied archetype must not be
       // re-injected from the class doc — that would undo the archetype on load.
       const archetypeReplacedNames = new Set(
-        (cls.archetypes ?? []).flatMap((a) => a.replacedFeatures),
+        (cls.archetypes ?? []).flatMap((a) => a.replacedFeatures).map((r) => parseFeatureRef(r).root),
       );
       const missingFeatures = (firestoreFeatures ?? [])
         .filter((f) => f.level <= cls.level)
-        .filter((f) => !archetypeReplacedNames.has(f.name))
+        .filter((f) => !archetypeReplacedNames.has(normalizeFeatureName(f.name)))
         .filter(
           (f) =>
             !normalizedStored.some(
