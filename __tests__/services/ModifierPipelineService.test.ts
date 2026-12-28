@@ -308,6 +308,75 @@ describe('ModifierPipelineService', () => {
       // Fighter: Fort Good, Ref Poor, Will Poor
       expect(result.combatStats.savingThrows.fortitude.base).toBeGreaterThan(0);
     });
+
+    test('pipeline bonus lands in misc; manualMisc is not overwritten', async () => {
+      // Acceptance criteria from #439: a typed bonus appears as its own row
+      // (via getBreakdown) and must NOT also appear in manualMisc.
+      const char = await createTestCharacter({ con: 12 }); // CON modifier +1
+      char.buffs.push({
+        id: 'cloak-resistance',
+        name: 'Cloak of Resistance +2',
+        source: 'Item',
+        bonusType: BonusType.RESISTANCE,
+        duration: 0,
+        durationType: 'permanent',
+        isActive: true,
+        effects: [
+          {
+            type: 'bonus',
+            bonusType: BonusType.RESISTANCE,
+            target: 'save.all',
+            value: 2,
+            source: 'Cloak of Resistance +2',
+          },
+        ],
+      } as Buff);
+
+      // Pipeline bonus lands in misc; manualMisc remains 0
+      const result = ModifierPipelineService.recalculate(char);
+      const fort = result.combatStats.savingThrows.fortitude;
+      expect(fort.misc).toBe(2);
+      expect(fort.manualMisc).toBe(0);
+      // Total = base + CON(+1) + misc(2) + manualMisc(0)
+      expect(fort.total).toBe(
+        fort.base + fort.ability + fort.magic + fort.misc + fort.manualMisc + fort.temporary,
+      );
+    });
+
+    test('manualMisc survives pipeline recalculation and is counted once in total', async () => {
+      const char = await createTestCharacter({ con: 12 }); // CON modifier +1
+      char.buffs.push({
+        id: 'cloak-resistance',
+        name: 'Cloak of Resistance +2',
+        source: 'Item',
+        bonusType: BonusType.RESISTANCE,
+        duration: 0,
+        durationType: 'permanent',
+        isActive: true,
+        effects: [
+          {
+            type: 'bonus',
+            bonusType: BonusType.RESISTANCE,
+            target: 'save.all',
+            value: 2,
+            source: 'Cloak of Resistance +2',
+          },
+        ],
+      } as Buff);
+      char.combatStats.savingThrows.fortitude.manualMisc = 3;
+
+      const result = ModifierPipelineService.recalculate(char);
+      const fort = result.combatStats.savingThrows.fortitude;
+
+      // manualMisc was not overwritten
+      expect(fort.manualMisc).toBe(3);
+      // misc still holds the pipeline resistance bonus
+      expect(fort.misc).toBe(2);
+      // Total includes both exactly once
+      expect(fort.total).toBe(
+        fort.base + fort.ability + fort.magic + fort.misc + fort.manualMisc + fort.temporary,
+      );
+    });
   });
 
   // Regression coverage for #356. recalculate() runs inside Redux reducers, and

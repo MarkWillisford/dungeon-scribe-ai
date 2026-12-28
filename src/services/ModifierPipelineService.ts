@@ -560,6 +560,7 @@ export class ModifierPipelineService {
       saves.fortitude.ability +
       saves.fortitude.magic +
       saves.fortitude.misc +
+      (saves.fortitude.manualMisc ?? 0) +
       saves.fortitude.temporary;
 
     saves.reflex.base = c.classes.baseRefSave;
@@ -570,6 +571,7 @@ export class ModifierPipelineService {
       saves.reflex.ability +
       saves.reflex.magic +
       saves.reflex.misc +
+      (saves.reflex.manualMisc ?? 0) +
       saves.reflex.temporary;
 
     saves.will.base = c.classes.baseWillSave;
@@ -580,6 +582,7 @@ export class ModifierPipelineService {
       saves.will.ability +
       saves.will.magic +
       saves.will.misc +
+      (saves.will.manualMisc ?? 0) +
       saves.will.temporary;
   }
 

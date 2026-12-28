@@ -325,7 +325,7 @@ export function CombatStatsSection() {
             <View style={styles.miscRow}>
               <Text style={styles.miscLabel}>Misc</Text>
               <NumInput
-                value={cs.savingThrows.fortitude.misc}
+                value={cs.savingThrows.fortitude.manualMisc}
                 onCommit={(n) => set('saveFortMisc', n ?? 0)}
                 signed
                 width={52}
@@ -351,7 +351,7 @@ export function CombatStatsSection() {
             <View style={styles.miscRow}>
               <Text style={styles.miscLabel}>Misc</Text>
               <NumInput
-                value={cs.savingThrows.reflex.misc}
+                value={cs.savingThrows.reflex.manualMisc}
                 onCommit={(n) => set('saveRefMisc', n ?? 0)}
                 signed
                 width={52}
@@ -377,7 +377,7 @@ export function CombatStatsSection() {
             <View style={styles.miscRow}>
               <Text style={styles.miscLabel}>Misc</Text>
               <NumInput
-                value={cs.savingThrows.will.misc}
+                value={cs.savingThrows.will.manualMisc}
                 onCommit={(n) => set('saveWillMisc', n ?? 0)}
                 signed
                 width={52}

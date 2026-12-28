@@ -1593,13 +1593,13 @@ const characterEntrySlice = createSlice({
           cs.armorClass.misc = value ?? 0;
           break;
         case 'saveFortMisc':
-          cs.savingThrows.fortitude.misc = value ?? 0;
+          cs.savingThrows.fortitude.manualMisc = value ?? 0;
           break;
         case 'saveRefMisc':
-          cs.savingThrows.reflex.misc = value ?? 0;
+          cs.savingThrows.reflex.manualMisc = value ?? 0;
           break;
         case 'saveWillMisc':
-          cs.savingThrows.will.misc = value ?? 0;
+          cs.savingThrows.will.manualMisc = value ?? 0;
           break;
         case 'meleeAttackMisc':
           cs.attackBonuses.miscMods.melee = [
