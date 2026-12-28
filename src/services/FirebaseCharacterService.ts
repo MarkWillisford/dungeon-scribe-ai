@@ -401,12 +401,13 @@ export class FirebaseCharacterService {
     }
 
     // Schema migration: manualMisc split (issue #439)
-    // Characters created before this change stored user entries in misc.
-    // Promote those values to manualMisc so they are not lost.
+    // Legacy misc held the pipeline-computed stacked total; we cannot distinguish
+    // that from a user entry at migration time. Default manualMisc to 0 so the
+    // pipeline does not double-count the bonus it is about to recompute into misc.
     for (const key of ['fortitude', 'reflex', 'will'] as const) {
       const save = character.combatStats?.savingThrows?.[key];
       if (save && save.manualMisc === undefined) {
-        save.manualMisc = save.misc ?? 0;
+        save.manualMisc = 0;
       }
     }
 

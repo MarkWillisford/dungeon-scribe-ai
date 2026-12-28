@@ -43,6 +43,7 @@ export function getSaveBonusRows(
   const byType = new Map<BonusType, { total: number; unverified: boolean; conditional: boolean }>();
   for (const b of [...allSaveBreakdown.bonuses, ...specificBreakdown.bonuses]) {
     if (!b.stacked) continue;
+    if (b.source === 'Manual') continue; // shown in the editable Misc field, not as a bonus row
     const existing = byType.get(b.type) ?? { total: 0, unverified: false, conditional: false };
     byType.set(b.type, {
       total: existing.total + b.value,
