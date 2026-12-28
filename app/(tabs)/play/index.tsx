@@ -42,6 +42,7 @@ import {
 import { CombatService } from '@services/CombatService';
 import { FormulaService } from '@services/FormulaService';
 import { PlaySessionService } from '@services/PlaySessionService';
+import { updateCharacter } from '@store/slices/charactersSlice';
 import { endTurn, startTurn } from '@store/thunks/turnThunks';
 import { toggleCondition } from '@store/thunks/conditionThunks';
 import { RollRecord, Buff, SavedBuff } from '@/types/buff';
@@ -169,15 +170,19 @@ export default function CombatTrackerScreen() {
 
   // Restore sessionCharacterId after a remount during an active session.
   // Component state resets to null on remount; this re-derives the key so
-  // auto-save and handleEndCombat can find the correct Firestore document.
+  // auto-save and handlePause can find the correct Firestore document.
+  // Match by character ID rather than assuming exactly one session exists —
+  // multiple characters can each have a paused session simultaneously.
   useEffect(() => {
     if (!userId || sessionCharacterId !== null || currentHP === null) return;
+    const charId = character?.info.firebaseId ?? character?.info.id;
+    if (!charId) return;
     PlaySessionService.listActiveSessionCharacterIds(userId)
       .then((ids) => {
-        if (ids.length === 1) setSessionCharacterId(ids[0]);
+        if (ids.includes(charId)) setSessionCharacterId(charId);
       })
       .catch(() => {});
-  }, [userId, sessionCharacterId, currentHP]);
+  }, [userId, sessionCharacterId, currentHP, character]);
 
   // Auto-save: flush pending write when app goes to background
   useEffect(() => {
@@ -247,11 +252,10 @@ export default function CombatTrackerScreen() {
   }, [pendingStabilizationPrompt, dispatch]);
 
   // Computed values used in tracker
-  const maxHP = useMemo(() => {
-    if (!character) return 0;
-    const hp = character.combatStats.hitPoints;
-    return hp.base + hp.constitution + hp.favoredClass + hp.other;
-  }, [character]);
+  // hitPoints.max already carries the manual override when the user has set one
+  // — the pipeline writes manualMax into max. Summing the parts here would
+  // silently discard that override and show a different maximum than the sheet.
+  const maxHP = useMemo(() => character?.combatStats.hitPoints.max ?? 0, [character]);
 
   const totals: BuffedTotals | null = useMemo(() => {
     if (!character) return null;
@@ -313,41 +317,61 @@ export default function CombatTrackerScreen() {
   const handleNewSession = useCallback(
     (characterId: string) => {
       const hp = character!.combatStats.hitPoints;
-      const charMaxHP = hp.base + hp.constitution + hp.favoredClass + hp.other;
-      showAlert('New Session', 'This will reset your current HP, buffs, and spell slots.', [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Start New Session',
-          style: 'destructive',
-          onPress: async () => {
-            const pools = character!.resources;
-            const initialResourcePools = Object.fromEntries(pools.map((p) => [p.id, p.max]));
-            try {
-              if (userId) {
-                await PlaySessionService.create(userId, characterId, {
-                  currentHP: charMaxHP,
-                  nonlethalDamage: 0,
-                  tempHP: 0,
-                  activeBuffs: [],
-                  combatAbilities: {
-                    activeToggles: {},
-                    twoWeaponFighting: false,
-                    twoWeaponFightingLightOffhand: false,
-                  },
-                  spellSlotsUsed: {},
-                  preparedSpellsCast: {},
-                  resourcePools: initialResourcePools,
-                  round: 0,
-                });
+      const charMaxHP = hp.max;
+      // The character document owns HP between sessions, so a new session picks
+      // up where the sheet left off rather than assuming full health.
+      const charCurrentHP = hp.current;
+      const charNonlethal = hp.nonlethal;
+      const charTempHP = hp.temporary;
+      showAlert(
+        'New Session',
+        'This will reset your buffs, spell slots, and resource pools. Hit points carry over from the character sheet.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Start New Session',
+            style: 'destructive',
+            onPress: async () => {
+              const pools = character!.resources;
+              const initialResourcePools = Object.fromEntries(pools.map((p) => [p.id, p.max]));
+              try {
+                if (userId) {
+                  await PlaySessionService.create(userId, characterId, {
+                    currentHP: charCurrentHP,
+                    nonlethalDamage: charNonlethal,
+                    tempHP: charTempHP,
+                    activeBuffs: [],
+                    combatAbilities: {
+                      activeToggles: {},
+                      twoWeaponFighting: false,
+                      twoWeaponFightingLightOffhand: false,
+                    },
+                    spellSlotsUsed: {},
+                    preparedSpellsCast: {},
+                    resourcePools: initialResourcePools,
+                    round: 0,
+                  });
+                }
+                dispatch(
+                  initNewSession({
+                    maxHP: charMaxHP,
+                    currentHP: charCurrentHP,
+                    nonlethalDamage: charNonlethal,
+                    tempHP: charTempHP,
+                    pools,
+                  }),
+                );
+                setSessionCharacterId(characterId);
+                // Keep activeSessionIds current so the picker shows Resume
+                // after the player pauses this newly-created session.
+                setActiveSessionIds((ids) => [...new Set([...ids, characterId])]);
+              } catch (err) {
+                showAlert('Error', 'Failed to start session. Please try again.');
               }
-              dispatch(initNewSession({ maxHP: charMaxHP, pools }));
-              setSessionCharacterId(characterId);
-            } catch (err) {
-              showAlert('Error', 'Failed to start session. Please try again.');
-            }
+            },
           },
-        },
-      ]);
+        ],
+      );
     },
     [character, dispatch, userId],
   );
@@ -378,20 +402,64 @@ export default function CombatTrackerScreen() {
     [dispatch, userId, character],
   );
 
-  const handleEndCombat = useCallback(async () => {
-    PlaySessionService.cancelPendingUpdate();
-    if (userId && sessionCharacterId) {
-      PlaySessionService.delete(userId, sessionCharacterId).catch((error) => {
-        console.error('Failed to end play session', error);
-      });
-      setActiveSessionIds((ids) => ids.filter((id) => id !== sessionCharacterId));
+  const handlePause = useCallback(async () => {
+    // Flush any pending debounced writes so Firestore has the latest spell
+    // slots, resource pools, and buffs before we clear Redux state. Cap the
+    // wait at 5 s so an offline write does not block the picker indefinitely.
+    await Promise.race([
+      PlaySessionService.flushPendingUpdate(),
+      new Promise<void>((resolve) => setTimeout(resolve, 5000)),
+    ]);
+
+    // The session owns hit points while it runs; the character document owns
+    // them between sessions. Write the result back so the character sheet and
+    // any new session see the correct current HP.
+    //
+    // Temporary HP persists too. It lasts as long as the effect that granted it
+    // — false life runs for hours — so pausing must not spend it. It is
+    // depleted by damage, cleared by a long rest, or cleared deliberately.
+    const writeBackId = character?.info.firebaseId ?? character?.info.id;
+    if (character && writeBackId && currentHP !== null) {
+      try {
+        await dispatch(
+          updateCharacter({
+            characterId: writeBackId,
+            data: {
+              combatStats: {
+                ...character.combatStats,
+                hitPoints: {
+                  ...character.combatStats.hitPoints,
+                  current: currentHP,
+                  nonlethal: nonlethalDamage,
+                  temporary: tempHP,
+                  // Tell the pipeline this value was set deliberately, so a
+                  // later recalculate leaves it alone instead of snapping to max.
+                  currentInitialized: true,
+                },
+              },
+            },
+          }),
+        ).unwrap();
+      } catch (error) {
+        console.error('Failed to save session hit points to the character', error);
+        showAlert(
+          'Hit Points Not Saved',
+          'The session ended, but its hit points could not be saved to the character sheet.',
+        );
+      }
     }
+
+    // Clear in-memory Redux state to transition back to the session picker.
+    // The session document is intentionally NOT deleted — it holds spell slots,
+    // resource pools, and active buffs so the player can resume where they left
+    // off. Only a Long Rest or explicit New Session resets those resources.
     dispatch(resetCombat());
     setSessionCharacterId(null);
-    sessionInitRef.current = false;
+    // Keep the session-init guard set so the auto-resume effect does not
+    // immediately re-load the session we just paused.
+    sessionInitRef.current = true;
     setSessionCheckDone(true);
-    sessionInitRef.current = false;
-  }, [dispatch, userId, sessionCharacterId]);
+  }, [dispatch, character, currentHP, nonlethalDamage, tempHP]);
 
   const handleLongRest = useCallback(() => {
     if (!character || currentHP === null) return;
@@ -492,10 +560,10 @@ export default function CombatTrackerScreen() {
           </Pressable>
           <Pressable
             style={[styles.endBtn, { borderColor: colors.error.DEFAULT }]}
-            onPress={handleEndCombat}
-            accessibilityLabel="End combat"
+            onPress={handlePause}
+            accessibilityLabel="Pause session"
           >
-            <Text style={[styles.endBtnText, { color: colors.error.DEFAULT }]}>End</Text>
+            <Text style={[styles.endBtnText, { color: colors.error.DEFAULT }]}>Pause</Text>
           </Pressable>
         </View>
       </View>
