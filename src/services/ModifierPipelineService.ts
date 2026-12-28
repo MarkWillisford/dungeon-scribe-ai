@@ -165,6 +165,28 @@ export class ModifierPipelineService {
       }
     }
 
+    // For specific save targets, include the player's manual adjustment so that
+    // getBreakdown().total matches the character's actual save total.
+    const saveManualMiscMap: Record<string, () => number> = {
+      'save.fortitude': () => character.combatStats.savingThrows.fortitude.manualMisc ?? 0,
+      'save.reflex': () => character.combatStats.savingThrows.reflex.manualMisc ?? 0,
+      'save.will': () => character.combatStats.savingThrows.will.manualMisc ?? 0,
+    };
+    const getManualMisc = saveManualMiscMap[target];
+    if (getManualMisc) {
+      const manualMisc = getManualMisc();
+      if (manualMisc !== 0) {
+        bonuses.push({
+          type: BonusType.UNTYPED,
+          value: manualMisc,
+          source: 'Manual',
+          stacked: true,
+          conditional: false,
+        });
+        total += manualMisc;
+      }
+    }
+
     return { base: 0, bonuses, total };
   }
 
