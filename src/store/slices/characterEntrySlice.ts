@@ -819,9 +819,9 @@ const characterEntrySlice = createSlice({
               ...restoredBase,
               ...extraFeatures.filter((f) => !baseRestoredNames.has(f.name)),
             ];
-            cls.archetypes = [];
-            cls.archetype = [];
           }
+          cls.archetypes = [];
+          cls.archetype = [];
         }
         state.isDirty = true;
       }
