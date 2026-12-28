@@ -44,7 +44,7 @@ import { CharacterService } from '@/services/CharacterService';
 import { computeCompanionEffectiveLevel } from '@/services/CompanionService';
 import { ModifierPipelineService } from '@/services/ModifierPipelineService';
 import { HitDiceService } from '@/services/HitDiceService';
-import { resolveArchetype } from '@/services/ArchetypeResolver';
+import { resolveArchetype, checkClash } from '@/services/ArchetypeResolver';
 import type { ArchetypeData, ClassFeatureData } from '@/data/classes/types';
 
 // ---- Supporting types ----
@@ -839,6 +839,11 @@ const characterEntrySlice = createSlice({
       const { classId, archetypeId, archetype, baseFeatures } = action.payload;
       const cls = state.character.classes.classes.find((c) => (c.id ?? c.name) === classId);
       if (!cls) return;
+
+      // Safety net: reject the archetype if it clashes with any already-stored one.
+      // The picker prevents this path via disabledItems; the reducer enforces it.
+      const clashResult = checkClash(archetype, cls.archetypes ?? []);
+      if (clashResult.status === 'clash-hardblock') return;
 
       const baseAsFeatures = baseFeatures
         .filter((f) => f.level <= cls.level)
