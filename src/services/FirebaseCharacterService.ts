@@ -400,6 +400,16 @@ export class FirebaseCharacterService {
       companion.equipment.equippedSlots ??= {};
     }
 
+    // Schema migration: manualMisc split (issue #439)
+    // Characters created before this change stored user entries in misc.
+    // Promote those values to manualMisc so they are not lost.
+    for (const key of ['fortitude', 'reflex', 'will'] as const) {
+      const save = character.combatStats?.savingThrows?.[key];
+      if (save && save.manualMisc === undefined) {
+        save.manualMisc = save.misc ?? 0;
+      }
+    }
+
     return character;
   }
 }
