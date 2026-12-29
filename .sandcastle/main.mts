@@ -40,6 +40,7 @@ import { execSync, execFileSync, spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { readFileSync, appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseBlockers } from './parseBlockers.js';
 
 // ---------------------------------------------------------------------------
 // Token usage logging
@@ -234,13 +235,6 @@ function sleep(ms: number): Promise<void> {
 // ---------------------------------------------------------------------------
 // Dependency scheduling
 // ---------------------------------------------------------------------------
-
-// Extract #NNN references from the "Blocked by" section of an issue body.
-function parseBlockers(body: string): number[] {
-  const match = body.match(/##\s*Blocked by\s*\n([\s\S]*?)(?:\n##|$)/i);
-  if (!match) return [];
-  return [...match[1].matchAll(/#(\d+)/g)].map((m) => parseInt(m[1], 10));
-}
 
 // A blocker is "resolved" when either:
 //   - the issue is CLOSED (merged into main), or
