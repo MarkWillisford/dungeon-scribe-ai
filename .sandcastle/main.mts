@@ -40,6 +40,7 @@ import { execSync, execFileSync, spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { readFileSync, appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseBlockers } from './parseBlockers.js';
 
 // ---------------------------------------------------------------------------
 // Token usage logging
@@ -125,6 +126,7 @@ function writeUsageRecord(record: UsageRecord): void {
 const POLL_INTERVAL_MS = 300_000; // 5 minutes
 const DOCKER_IMAGE = 'sandcastle:dungeon-scribe-ai';
 const SCRIPT_PATH = new URL(import.meta.url).pathname;
+const PARSER_PATH = new URL('./parseBlockers.ts', import.meta.url).pathname;
 
 const LABEL_SANDCASTLE = 'sandcastle';
 const LABEL_IN_PROGRESS = 'sandcastle-in-progress';
@@ -156,11 +158,13 @@ interface GitHubIssue {
 // ---------------------------------------------------------------------------
 
 const SCRIPT_HASH_AT_BOOT = readFileSync(SCRIPT_PATH, 'utf8');
+const PARSER_HASH_AT_BOOT = readFileSync(PARSER_PATH, 'utf8');
 
 function restartIfScriptChanged(): void {
   const current = readFileSync(SCRIPT_PATH, 'utf8');
-  if (current !== SCRIPT_HASH_AT_BOOT) {
-    console.log('main.mts changed on disk — restarting to pick up new code...');
+  const currentParser = readFileSync(PARSER_PATH, 'utf8');
+  if (current !== SCRIPT_HASH_AT_BOOT || currentParser !== PARSER_HASH_AT_BOOT) {
+    console.log('Source file changed on disk — restarting to pick up new code...');
     // Restart via npx tsx explicitly — process.execPath is bare node and can't load .mts.
     const child = spawn('npx', ['tsx', SCRIPT_PATH], {
       detached: true,
@@ -234,13 +238,6 @@ function sleep(ms: number): Promise<void> {
 // ---------------------------------------------------------------------------
 // Dependency scheduling
 // ---------------------------------------------------------------------------
-
-// Extract #NNN references from the "Blocked by" section of an issue body.
-function parseBlockers(body: string): number[] {
-  const match = body.match(/##\s*Blocked by\s*\n([\s\S]*?)(?:\n##|$)/i);
-  if (!match) return [];
-  return [...match[1].matchAll(/#(\d+)/g)].map((m) => parseInt(m[1], 10));
-}
 
 // A blocker is "resolved" when either:
 //   - the issue is CLOSED (merged into main), or
