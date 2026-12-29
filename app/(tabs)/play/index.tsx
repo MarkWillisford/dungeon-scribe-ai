@@ -64,12 +64,13 @@ import { DiceRoller } from '@/components/dice/DiceRoller';
 import { DamageInputPanel } from '@/components/combat/DamageInputPanel';
 import { DamageResolutionService } from '@services/DamageResolutionService';
 
-type CombatTab = 'playsheet' | 'buffs' | 'spells' | 'dice' | 'log';
+type CombatTab = 'playsheet' | 'buffs' | 'actions' | 'spells' | 'dice' | 'log';
 type PlayView = 'loading' | 'picker' | 'tracker';
 
 const TAB_LABELS: { key: CombatTab; label: string }[] = [
   { key: 'playsheet', label: 'Playsheet' },
   { key: 'buffs', label: 'Buffs' },
+  { key: 'actions', label: 'Actions' },
   { key: 'spells', label: 'Spells' },
   { key: 'dice', label: 'Dice' },
   { key: 'log', label: 'Log' },
@@ -169,15 +170,19 @@ export default function CombatTrackerScreen() {
 
   // Restore sessionCharacterId after a remount during an active session.
   // Component state resets to null on remount; this re-derives the key so
-  // auto-save and handleEndCombat can find the correct Firestore document.
+  // auto-save and handlePause can find the correct Firestore document.
+  // Match by character ID rather than assuming exactly one session exists —
+  // multiple characters can each have a paused session simultaneously.
   useEffect(() => {
     if (!userId || sessionCharacterId !== null || currentHP === null) return;
+    const charId = character?.info.firebaseId ?? character?.info.id;
+    if (!charId) return;
     PlaySessionService.listActiveSessionCharacterIds(userId)
       .then((ids) => {
-        if (ids.length === 1) setSessionCharacterId(ids[0]);
+        if (ids.includes(charId)) setSessionCharacterId(charId);
       })
       .catch(() => {});
-  }, [userId, sessionCharacterId, currentHP]);
+  }, [userId, sessionCharacterId, currentHP, character]);
 
   // Auto-save: flush pending write when app goes to background
   useEffect(() => {
@@ -357,6 +362,9 @@ export default function CombatTrackerScreen() {
                   }),
                 );
                 setSessionCharacterId(characterId);
+                // Keep activeSessionIds current so the picker shows Resume
+                // after the player pauses this newly-created session.
+                setActiveSessionIds((ids) => [...new Set([...ids, characterId])]);
               } catch (err) {
                 showAlert('Error', 'Failed to start session. Please try again.');
               }
@@ -394,15 +402,21 @@ export default function CombatTrackerScreen() {
     [dispatch, userId, character],
   );
 
-  const handleEndCombat = useCallback(async () => {
-    PlaySessionService.cancelPendingUpdate();
+  const handlePause = useCallback(async () => {
+    // Flush any pending debounced writes so Firestore has the latest spell
+    // slots, resource pools, and buffs before we clear Redux state. Cap the
+    // wait at 5 s so an offline write does not block the picker indefinitely.
+    await Promise.race([
+      PlaySessionService.flushPendingUpdate(),
+      new Promise<void>((resolve) => setTimeout(resolve, 5000)),
+    ]);
 
     // The session owns hit points while it runs; the character document owns
-    // them between sessions. Write the result back before tearing the session
-    // down, or every point of damage taken in play is discarded.
+    // them between sessions. Write the result back so the character sheet and
+    // any new session see the correct current HP.
     //
     // Temporary HP persists too. It lasts as long as the effect that granted it
-    // — false life runs for hours — so ending a session must not spend it. It is
+    // — false life runs for hours — so pausing must not spend it. It is
     // depleted by damage, cleared by a long rest, or cleared deliberately.
     const writeBackId = character?.info.firebaseId ?? character?.info.id;
     if (character && writeBackId && currentHP !== null) {
@@ -435,18 +449,17 @@ export default function CombatTrackerScreen() {
       }
     }
 
-    if (userId && sessionCharacterId) {
-      PlaySessionService.delete(userId, sessionCharacterId).catch((error) => {
-        console.error('Failed to end play session', error);
-      });
-      setActiveSessionIds((ids) => ids.filter((id) => id !== sessionCharacterId));
-    }
+    // Clear in-memory Redux state to transition back to the session picker.
+    // The session document is intentionally NOT deleted — it holds spell slots,
+    // resource pools, and active buffs so the player can resume where they left
+    // off. Only a Long Rest or explicit New Session resets those resources.
     dispatch(resetCombat());
     setSessionCharacterId(null);
-    sessionInitRef.current = false;
+    // Keep the session-init guard set so the auto-resume effect does not
+    // immediately re-load the session we just paused.
+    sessionInitRef.current = true;
     setSessionCheckDone(true);
-    sessionInitRef.current = false;
-  }, [dispatch, userId, sessionCharacterId, character, currentHP, nonlethalDamage, tempHP]);
+  }, [dispatch, character, currentHP, nonlethalDamage, tempHP]);
 
   const handleLongRest = useCallback(() => {
     if (!character || currentHP === null) return;
@@ -547,10 +560,10 @@ export default function CombatTrackerScreen() {
           </Pressable>
           <Pressable
             style={[styles.endBtn, { borderColor: colors.error.DEFAULT }]}
-            onPress={handleEndCombat}
-            accessibilityLabel="End combat"
+            onPress={handlePause}
+            accessibilityLabel="Pause session"
           >
-            <Text style={[styles.endBtnText, { color: colors.error.DEFAULT }]}>End</Text>
+            <Text style={[styles.endBtnText, { color: colors.error.DEFAULT }]}>Pause</Text>
           </Pressable>
         </View>
       </View>
@@ -700,8 +713,17 @@ export default function CombatTrackerScreen() {
             testID="buffs-panel"
           />
 
-          <View style={styles.sectionSpacer} />
+          <View style={styles.spacerLarge} />
+        </ScrollView>
+      )}
 
+      {activeTab === 'actions' && (
+        <ScrollView
+          style={styles.tabContent}
+          contentContainerStyle={styles.tabContentInner}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
           <CombatAbilityToggles
             abilities={combatAbilities}
             character={character}
@@ -709,7 +731,6 @@ export default function CombatTrackerScreen() {
             onToggle={handleToggleCombatAbility}
             testID="combat-ability-toggles"
           />
-
           <View style={styles.spacerLarge} />
         </ScrollView>
       )}
