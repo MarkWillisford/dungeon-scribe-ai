@@ -780,6 +780,7 @@ const characterEntrySlice = createSlice({
         archetypeId?: string;
         archetypeName?: string;
         baseFeatures?: ClassFeatureData[];
+        outgoingArchetypeData?: ArchetypeData;
       }>,
     ) {
       const cls = state.character.classes.classes.find(
@@ -790,7 +791,7 @@ const characterEntrySlice = createSlice({
         cls.archetypeName = action.payload.archetypeName;
         // Clear the new archetypes array whenever the deprecated fields are cleared.
         if (!action.payload.archetypeId && !action.payload.archetypeName) {
-          const { baseFeatures } = action.payload;
+          const { baseFeatures, outgoingArchetypeData } = action.payload;
           if (baseFeatures && baseFeatures.length > 0) {
             // Restore base catalog features, keeping choice-granted/manual extras.
             const baseNames = new Set(baseFeatures.map((f) => f.name));
@@ -798,10 +799,11 @@ const characterEntrySlice = createSlice({
               (cls.archetypes ?? []).flatMap(
                 (a) =>
                   a.grantedFeatures ??
-                  // Legacy entry: grantedFeatures was not tracked. Treat every
-                  // non-base feature as archetype-granted so they are not
-                  // mistakenly preserved as player extras when clearing.
-                  cls.classFeatures.filter((f) => !baseNames.has(f.name)).map((f) => f.name),
+                  // Legacy entry without grantedFeatures: use the catalog data to
+                  // identify what the outgoing archetype added so only those features
+                  // are removed, not the player's choice-granted or manual features.
+                  outgoingArchetypeData?.newFeatures.map((f) => f.name) ??
+                  [],
               ),
             );
             const extraFeatures = cls.classFeatures.filter(
@@ -841,9 +843,11 @@ const characterEntrySlice = createSlice({
         archetypeId: string;
         archetype: ArchetypeData;
         baseFeatures: ClassFeatureData[];
+        outgoingArchetypeData?: ArchetypeData;
       }>,
     ) {
-      const { classId, archetypeId, archetype, baseFeatures } = action.payload;
+      const { classId, archetypeId, archetype, baseFeatures, outgoingArchetypeData } =
+        action.payload;
       const cls = state.character.classes.classes.find((c) => (c.id ?? c.name) === classId);
       if (!cls) return;
 
@@ -870,10 +874,11 @@ const characterEntrySlice = createSlice({
           (cls.archetypes ?? []).flatMap(
             (a) =>
               a.grantedFeatures ??
-              // Legacy entry: grantedFeatures was not tracked. Treat every
-              // non-base feature as archetype-granted so they are not
-              // mistakenly preserved as player extras when switching.
-              cls.classFeatures.filter((f) => !baseNames.has(f.name)).map((f) => f.name),
+              // Legacy entry without grantedFeatures: use the catalog data to
+              // identify what the outgoing archetype added so only those features
+              // are removed, not the player's choice-granted or manual features.
+              outgoingArchetypeData?.newFeatures.map((f) => f.name) ??
+              [],
           ),
         );
         const extraFeatures = cls.classFeatures.filter(

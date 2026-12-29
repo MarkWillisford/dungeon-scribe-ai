@@ -1150,6 +1150,25 @@ describe('characterEntrySlice — classes', () => {
       });
     }
 
+    function makeLoreWardenArchetype() {
+      return {
+        name: 'Lore Warden',
+        className: 'Cavalier',
+        description: 'A scholar of tactics.',
+        replacedFeatures: [],
+        modifiedFeatures: [],
+        newFeatures: [
+          {
+            name: 'Lore Warden Feat',
+            level: 1,
+            description: 'Legacy archetype feature.',
+            effects: [],
+          },
+        ],
+        source: 'Advanced Player Guide',
+      };
+    }
+
     function makeDaringChampionArchetype() {
       return {
         name: 'Daring Champion',
@@ -1374,7 +1393,7 @@ describe('characterEntrySlice — classes', () => {
     it('removes legacy archetype features when switching to a new archetype', () => {
       // Simulate a legacy-loaded character: archetypes entry has no grantedFeatures
       // (as produced by coerceLegacyArchetypes). The old archetype's added feature
-      // must not survive as a player extra when switching to a different archetype.
+      // must not survive, but choice-granted and manually added features must be kept.
       const legacyClass = makeClass('cls-1', {
         name: 'Cavalier',
         level: 3,
@@ -1404,6 +1423,18 @@ describe('characterEntrySlice — classes', () => {
             description: 'Legacy archetype feature.',
             effects: [],
           },
+          {
+            name: 'Player Choice Feat',
+            level: 1,
+            description: 'Granted via a class choice.',
+            effects: [],
+          },
+          {
+            name: 'Manual Feature',
+            level: 2,
+            description: 'Added by hand.',
+            effects: [],
+          },
         ],
       });
       let state = reducer(makeInitialState(), addClass(legacyClass));
@@ -1414,17 +1445,21 @@ describe('characterEntrySlice — classes', () => {
           archetypeId: 'cavalier-daring-champion',
           archetype: makeDaringChampionArchetype(),
           baseFeatures: makeBaseFeatures(),
+          outgoingArchetypeData: makeLoreWardenArchetype(),
         }),
       );
       const names = state.character.classes.classes[0].classFeatures.map((f) => f.name);
       expect(names).not.toContain('Lore Warden Feat');
       expect(names).toContain('Panache');
       expect(names).toContain('Precise Strike');
+      expect(names).toContain('Player Choice Feat');
+      expect(names).toContain('Manual Feature');
     });
 
     it('removes legacy archetype features when clearing to none', () => {
       // Same legacy setup: archetypes entry has no grantedFeatures.
-      // Old archetype features must not survive the clear.
+      // Old archetype features must not survive the clear, but choice-granted
+      // and manually added features must be kept.
       const legacyClass = makeClass('cls-1', {
         name: 'Cavalier',
         level: 3,
@@ -1453,6 +1488,18 @@ describe('characterEntrySlice — classes', () => {
             description: 'Legacy archetype feature.',
             effects: [],
           },
+          {
+            name: 'Player Choice Feat',
+            level: 1,
+            description: 'Granted via a class choice.',
+            effects: [],
+          },
+          {
+            name: 'Manual Feature',
+            level: 2,
+            description: 'Added by hand.',
+            effects: [],
+          },
         ],
       });
       let state = reducer(makeInitialState(), addClass(legacyClass));
@@ -1463,6 +1510,7 @@ describe('characterEntrySlice — classes', () => {
           archetypeId: undefined,
           archetypeName: undefined,
           baseFeatures: makeBaseFeatures(),
+          outgoingArchetypeData: makeLoreWardenArchetype(),
         }),
       );
       const names = state.character.classes.classes[0].classFeatures.map((f) => f.name);
@@ -1470,6 +1518,8 @@ describe('characterEntrySlice — classes', () => {
       expect(names).toContain('Tactician');
       expect(names).toContain('Mount');
       expect(names).toContain('Order');
+      expect(names).toContain('Player Choice Feat');
+      expect(names).toContain('Manual Feature');
     });
   });
 

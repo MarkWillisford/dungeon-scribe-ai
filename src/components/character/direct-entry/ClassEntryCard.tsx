@@ -38,6 +38,7 @@ import {
 import { type ClassChoiceDefinition } from '@/types/classChoices';
 import { type ClassChoice } from '@/types/classes';
 import { ArchetypePickerSheet } from './ArchetypePickerSheet';
+import type { ArchetypeData } from '@/data/classes/types';
 import type { AnimalCompanionEntry } from '@/types/animalCompanions';
 import { makeCompanionInstanceId } from '@/utils/companionUtils';
 import { EidolonSection } from './EidolonSection';
@@ -989,6 +990,7 @@ export function ClassEntryCard({ entry, dragHandle }: ClassEntryCardProps) {
   const [definitionsAttempt, setDefinitionsAttempt] = useState(0);
   const [archetypeLoadedClass, setArchetypeLoadedClass] = useState<string | null>(null);
   const [archetypeExists, setArchetypeExists] = useState(false);
+  const [classArchetypes, setClassArchetypes] = useState<ArchetypeData[]>([]);
   const hasArchetypes = archetypeLoadedClass === entry.name ? archetypeExists : null;
   const characterDeity = useAppSelector((state) => state.characterEntry.character.info.deity);
   const allClasses = useAppSelector((state) => state.characterEntry.character.classes.classes);
@@ -1025,12 +1027,14 @@ export function ClassEntryCard({ entry, dragHandle }: ClassEntryCardProps) {
     GameDataService.getArchetypesByClass(entry.name)
       .then((archetypes) => {
         if (!cancelled) {
+          setClassArchetypes(archetypes);
           setArchetypeExists(archetypes.length > 0);
           setArchetypeLoadedClass(entry.name);
         }
       })
       .catch(() => {
         if (!cancelled) {
+          setClassArchetypes([]);
           setArchetypeExists(false);
           setArchetypeLoadedClass(entry.name);
         }
@@ -1241,6 +1245,10 @@ export function ClassEntryCard({ entry, dragHandle }: ClassEntryCardProps) {
         title={`${entry.name} — Choose Archetype`}
         className={entry.name}
         onSelect={({ archetypeId, archetypeName, archetypeData }) => {
+          const outgoingName = entry.archetypes?.[0]?.name;
+          const outgoingArchetypeData = outgoingName
+            ? classArchetypes.find((a) => a.name === outgoingName)
+            : undefined;
           if (archetypeData && archetypeId) {
             const baseFeatures = classData?.classFeatures ?? [];
             dispatch(
@@ -1249,6 +1257,7 @@ export function ClassEntryCard({ entry, dragHandle }: ClassEntryCardProps) {
                 archetypeId,
                 archetype: archetypeData,
                 baseFeatures,
+                outgoingArchetypeData,
               }),
             );
           } else {
@@ -1258,6 +1267,7 @@ export function ClassEntryCard({ entry, dragHandle }: ClassEntryCardProps) {
                 archetypeId: undefined,
                 archetypeName: undefined,
                 baseFeatures: classData?.classFeatures ?? [],
+                outgoingArchetypeData,
               }),
             );
           }
