@@ -23,6 +23,17 @@ describe('getSaveBonusRows', () => {
     expect(getSaveBonusRows(emptyBreakdown(), bd)).toHaveLength(0);
   });
 
+  test('excludes Manual source bonuses (displayed in editable Misc field, not bonus rows)', () => {
+    const bd: StatBreakdown = {
+      base: 0,
+      bonuses: [
+        { type: BonusType.UNTYPED, value: 2, source: 'Manual', stacked: true, conditional: false },
+      ],
+      total: 2,
+    };
+    expect(getSaveBonusRows(emptyBreakdown(), bd)).toHaveLength(0);
+  });
+
   test('includes UNTYPED bonuses so their flags are visible', () => {
     const bd: StatBreakdown = {
       base: 0,

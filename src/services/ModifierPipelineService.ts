@@ -165,6 +165,28 @@ export class ModifierPipelineService {
       }
     }
 
+    // For specific save targets, include the player's manual adjustment so that
+    // getBreakdown().total matches the character's actual save total.
+    const saveManualMiscMap: Record<string, () => number> = {
+      'save.fortitude': () => character.combatStats.savingThrows.fortitude.manualMisc ?? 0,
+      'save.reflex': () => character.combatStats.savingThrows.reflex.manualMisc ?? 0,
+      'save.will': () => character.combatStats.savingThrows.will.manualMisc ?? 0,
+    };
+    const getManualMisc = saveManualMiscMap[target];
+    if (getManualMisc) {
+      const manualMisc = getManualMisc();
+      if (manualMisc !== 0) {
+        bonuses.push({
+          type: BonusType.UNTYPED,
+          value: manualMisc,
+          source: 'Manual',
+          stacked: true,
+          conditional: false,
+        });
+        total += manualMisc;
+      }
+    }
+
     return { base: 0, bonuses, total };
   }
 
@@ -560,6 +582,7 @@ export class ModifierPipelineService {
       saves.fortitude.ability +
       saves.fortitude.magic +
       saves.fortitude.misc +
+      (saves.fortitude.manualMisc ?? 0) +
       saves.fortitude.temporary;
 
     saves.reflex.base = c.classes.baseRefSave;
@@ -570,6 +593,7 @@ export class ModifierPipelineService {
       saves.reflex.ability +
       saves.reflex.magic +
       saves.reflex.misc +
+      (saves.reflex.manualMisc ?? 0) +
       saves.reflex.temporary;
 
     saves.will.base = c.classes.baseWillSave;
@@ -580,6 +604,7 @@ export class ModifierPipelineService {
       saves.will.ability +
       saves.will.magic +
       saves.will.misc +
+      (saves.will.manualMisc ?? 0) +
       saves.will.temporary;
   }
 

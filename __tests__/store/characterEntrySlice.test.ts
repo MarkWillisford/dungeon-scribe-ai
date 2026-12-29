@@ -1885,7 +1885,8 @@ describe('characterEntrySlice — combat', () => {
         makeInitialState(),
         setCombatField({ field: 'saveFortMisc', value: 2 }),
       );
-      expect(state.character.combatStats.savingThrows.fortitude.misc).toBe(2);
+      expect(state.character.combatStats.savingThrows.fortitude.manualMisc).toBe(2);
+      expect(state.character.combatStats.savingThrows.fortitude.misc).toBe(0);
     });
 
     it('can set speedLand', () => {
