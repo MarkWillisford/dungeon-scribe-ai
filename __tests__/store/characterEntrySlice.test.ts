@@ -1370,6 +1370,107 @@ describe('characterEntrySlice — classes', () => {
       expect(names).not.toContain('Panache');
       expect(names).not.toContain('Precise Strike');
     });
+
+    it('removes legacy archetype features when switching to a new archetype', () => {
+      // Simulate a legacy-loaded character: archetypes entry has no grantedFeatures
+      // (as produced by coerceLegacyArchetypes). The old archetype's added feature
+      // must not survive as a player extra when switching to a different archetype.
+      const legacyClass = makeClass('cls-1', {
+        name: 'Cavalier',
+        level: 3,
+        archetypeId: 'cavalier-lore-warden',
+        archetypeName: 'Lore Warden',
+        archetypes: [
+          {
+            id: 'cavalier-lore-warden',
+            name: 'Lore Warden',
+            replacedFeatures: [],
+            modifiedFeatures: [],
+            // No grantedFeatures — legacy coercion path
+          },
+        ],
+        classFeatures: [
+          { name: 'Mount', level: 1, description: 'You have a mount.', effects: [] },
+          { name: 'Order', level: 1, description: 'You belong to an order.', effects: [] },
+          {
+            name: 'Tactician',
+            level: 1,
+            description: 'You can share teamwork feats.',
+            effects: [],
+          },
+          {
+            name: 'Lore Warden Feat',
+            level: 1,
+            description: 'Legacy archetype feature.',
+            effects: [],
+          },
+        ],
+      });
+      let state = reducer(makeInitialState(), addClass(legacyClass));
+      state = reducer(
+        state,
+        addClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-daring-champion',
+          archetype: makeDaringChampionArchetype(),
+          baseFeatures: makeBaseFeatures(),
+        }),
+      );
+      const names = state.character.classes.classes[0].classFeatures.map((f) => f.name);
+      expect(names).not.toContain('Lore Warden Feat');
+      expect(names).toContain('Panache');
+      expect(names).toContain('Precise Strike');
+    });
+
+    it('removes legacy archetype features when clearing to none', () => {
+      // Same legacy setup: archetypes entry has no grantedFeatures.
+      // Old archetype features must not survive the clear.
+      const legacyClass = makeClass('cls-1', {
+        name: 'Cavalier',
+        level: 3,
+        archetypeId: 'cavalier-lore-warden',
+        archetypeName: 'Lore Warden',
+        archetypes: [
+          {
+            id: 'cavalier-lore-warden',
+            name: 'Lore Warden',
+            replacedFeatures: [],
+            modifiedFeatures: [],
+          },
+        ],
+        classFeatures: [
+          { name: 'Mount', level: 1, description: 'You have a mount.', effects: [] },
+          { name: 'Order', level: 1, description: 'You belong to an order.', effects: [] },
+          {
+            name: 'Tactician',
+            level: 1,
+            description: 'You can share teamwork feats.',
+            effects: [],
+          },
+          {
+            name: 'Lore Warden Feat',
+            level: 1,
+            description: 'Legacy archetype feature.',
+            effects: [],
+          },
+        ],
+      });
+      let state = reducer(makeInitialState(), addClass(legacyClass));
+      state = reducer(
+        state,
+        updateClassArchetype({
+          id: 'cls-1',
+          archetypeId: undefined,
+          archetypeName: undefined,
+          baseFeatures: makeBaseFeatures(),
+        }),
+      );
+      const names = state.character.classes.classes[0].classFeatures.map((f) => f.name);
+      expect(names).not.toContain('Lore Warden Feat');
+      expect(names).toContain('Tactician');
+      expect(names).toContain('Mount');
+      expect(names).toContain('Order');
+    });
   });
 
   describe('updateClassArchetype clears archetypes array when both fields are undefined', () => {

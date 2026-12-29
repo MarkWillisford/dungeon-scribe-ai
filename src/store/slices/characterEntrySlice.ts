@@ -795,7 +795,14 @@ const characterEntrySlice = createSlice({
             // Restore base catalog features, keeping choice-granted/manual extras.
             const baseNames = new Set(baseFeatures.map((f) => f.name));
             const prevGrantedNames = new Set(
-              (cls.archetypes ?? []).flatMap((a) => a.grantedFeatures ?? []),
+              (cls.archetypes ?? []).flatMap(
+                (a) =>
+                  a.grantedFeatures ??
+                  // Legacy entry: grantedFeatures was not tracked. Treat every
+                  // non-base feature as archetype-granted so they are not
+                  // mistakenly preserved as player extras when clearing.
+                  cls.classFeatures.filter((f) => !baseNames.has(f.name)).map((f) => f.name),
+              ),
             );
             const extraFeatures = cls.classFeatures.filter(
               (f) => !baseNames.has(f.name) && !prevGrantedNames.has(f.name),
@@ -860,7 +867,14 @@ const characterEntrySlice = createSlice({
         // Features not in the base catalog and not granted by the outgoing archetype are extras.
         const baseNames = new Set(baseFeatures.map((f) => f.name));
         const prevGrantedNames = new Set(
-          (cls.archetypes ?? []).flatMap((a) => a.grantedFeatures ?? []),
+          (cls.archetypes ?? []).flatMap(
+            (a) =>
+              a.grantedFeatures ??
+              // Legacy entry: grantedFeatures was not tracked. Treat every
+              // non-base feature as archetype-granted so they are not
+              // mistakenly preserved as player extras when switching.
+              cls.classFeatures.filter((f) => !baseNames.has(f.name)).map((f) => f.name),
+          ),
         );
         const extraFeatures = cls.classFeatures.filter(
           (f) => !baseNames.has(f.name) && !prevGrantedNames.has(f.name),
