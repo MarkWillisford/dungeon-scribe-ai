@@ -43,6 +43,7 @@ export function getSaveBonusRows(
   const byType = new Map<BonusType, { total: number; unverified: boolean; conditional: boolean }>();
   for (const b of [...allSaveBreakdown.bonuses, ...specificBreakdown.bonuses]) {
     if (!b.stacked) continue;
+    if (b.source === 'Manual') continue; // shown in the editable Misc field, not as a bonus row
     const existing = byType.get(b.type) ?? { total: 0, unverified: false, conditional: false };
     byType.set(b.type, {
       total: existing.total + b.value,
@@ -325,7 +326,7 @@ export function CombatStatsSection() {
             <View style={styles.miscRow}>
               <Text style={styles.miscLabel}>Misc</Text>
               <NumInput
-                value={cs.savingThrows.fortitude.misc}
+                value={cs.savingThrows.fortitude.manualMisc}
                 onCommit={(n) => set('saveFortMisc', n ?? 0)}
                 signed
                 width={52}
@@ -351,7 +352,7 @@ export function CombatStatsSection() {
             <View style={styles.miscRow}>
               <Text style={styles.miscLabel}>Misc</Text>
               <NumInput
-                value={cs.savingThrows.reflex.misc}
+                value={cs.savingThrows.reflex.manualMisc}
                 onCommit={(n) => set('saveRefMisc', n ?? 0)}
                 signed
                 width={52}
@@ -377,7 +378,7 @@ export function CombatStatsSection() {
             <View style={styles.miscRow}>
               <Text style={styles.miscLabel}>Misc</Text>
               <NumInput
-                value={cs.savingThrows.will.misc}
+                value={cs.savingThrows.will.manualMisc}
                 onCommit={(n) => set('saveWillMisc', n ?? 0)}
                 signed
                 width={52}

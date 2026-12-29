@@ -476,6 +476,17 @@ export class FirebaseCharacterService {
       companion.equipment.equippedSlots ??= {};
     }
 
+    // Schema migration: manualMisc split (issue #439)
+    // Legacy misc held the pipeline-computed stacked total; we cannot distinguish
+    // that from a user entry at migration time. Default manualMisc to 0 so the
+    // pipeline does not double-count the bonus it is about to recompute into misc.
+    for (const key of ['fortitude', 'reflex', 'will'] as const) {
+      const save = character.combatStats?.savingThrows?.[key];
+      if (save && save.manualMisc === undefined) {
+        save.manualMisc = 0;
+      }
+    }
+
     return character;
   }
 }

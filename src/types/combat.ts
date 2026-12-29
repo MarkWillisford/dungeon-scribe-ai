@@ -150,7 +150,10 @@ export interface SavingThrow {
   base: number;
   ability: number;
   magic: number;
+  /** Pipeline-computed stacked bonus total (typed + untyped). Not shown directly in UI; represented by per-type bonus rows. */
   misc: number;
+  /** Player's manual adjustment. Survives pipeline recalculation. Shown in the editable Misc field. */
+  manualMisc: number;
   temporary: number;
   total: number;
 }
