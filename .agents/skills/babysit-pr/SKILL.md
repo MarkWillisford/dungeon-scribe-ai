@@ -303,7 +303,9 @@ gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$
 
 After the single pass, pick exactly one outcome:
 
-- **Exit clean** — CI green AND every thread in `activeThreads` was either Skip-reply or received a fresh sentinel reply (Agree / Disagree / Already-fixed / Defer all count) AND every current Sourcery fingerprint is covered. On clean exit:
+**Push-pass rule:** if `git push` ran in Step 9 this pass (any commits were pushed), always exit **progressing** regardless of thread state. The workflow auto-dispatches a follow-up run against the new head. `review-passed` is applied only by a subsequent pass that finds no new work and pushed no commits.
+
+- **Exit clean** — CI green AND no commits were pushed this pass AND every thread in `activeThreads` was either Skip-reply or received a fresh sentinel reply (Agree / Disagree / Already-fixed / Defer all count) AND every current Sourcery fingerprint is covered. On clean exit:
   1. Add the `review-passed` label:
 
      ```bash

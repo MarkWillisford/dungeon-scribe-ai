@@ -14,6 +14,11 @@ on:
         required: false
         default: '0'
         type: string
+      follow_up_count:
+        description: 'Internal: tracks automatic re-runs after babysit pushes commits'
+        required: false
+        default: '0'
+        type: string
 
 jobs:
   babysit:
@@ -49,6 +54,10 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || format('refs/pull/{0}/head', inputs.pr_number) }}
           fetch-depth: 0
+
+      - name: Record initial HEAD SHA
+        id: pre_babysit_sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node 20
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -123,6 +132,27 @@ jobs:
             --model claude-sonnet-4-6
           track_progress: ${{ github.event_name == 'pull_request_review' }}
           show_full_output: true
+
+      - name: Dispatch follow-up if babysit pushed commits
+        if: |
+          steps.babysit.outcome == 'success' &&
+          fromJSON(inputs.follow_up_count || '0') < 3
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          FOLLOW_UP_COUNT: ${{ inputs.follow_up_count || '0' }}
+          INITIAL_SHA: ${{ steps.pre_babysit_sha.outputs.sha }}
+        run: |
+          current_sha=$(git rev-parse HEAD)
+          if [ "$current_sha" = "$INITIAL_SHA" ]; then
+            echo "No new commits pushed this pass — no follow-up needed."
+            exit 0
+          fi
+          next=$((FOLLOW_UP_COUNT + 1))
+          echo "Babysit pushed commits ($INITIAL_SHA -> $current_sha). Dispatching follow-up $next/3."
+          gh workflow run babysit-pr.yml --repo "$GITHUB_REPOSITORY" \
+            --field pr_number="$PR_NUMBER" \
+            --field follow_up_count="$next"
 
       - name: Retry if rate-limited mid-run
         if: steps.babysit.outcome == 'failure' && fromJSON(inputs.retry_count || '0') < 2
