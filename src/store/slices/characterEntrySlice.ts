@@ -953,7 +953,11 @@ const characterEntrySlice = createSlice({
         ];
       } else {
         cls.archetypes = (cls.archetypes ?? []).filter((a) => a.id !== archetypeId);
-        // Best-effort without base catalog: remove the archetype's granted features.
+        // Best-effort without base catalog: remove the archetype's granted features but
+        // cannot restore replaced features (no catalog data to reconstruct them).
+        // In practice this branch is unreachable from the UI: chips only render after
+        // hasArchetypes === true, which requires the catalog to have loaded into Redux,
+        // so classData?.classFeatures is always populated when a user presses X.
         if (removingEntry) {
           const grantedNames = new Set(removingEntry.grantedFeatures ?? []);
           cls.classFeatures = cls.classFeatures.filter((f) => !grantedNames.has(f.name));
