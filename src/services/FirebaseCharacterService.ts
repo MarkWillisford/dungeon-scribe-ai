@@ -19,6 +19,7 @@ import type { TemplateFeature } from '@/types/templates';
 import { PRESET_PF1E_STANDARD } from '@config/rulesetPresets';
 import { ALL_CLASS_CHOICE_DEFINITIONS } from '@data/classChoiceDefinitions';
 import { CharacterService } from '@/services/CharacterService';
+import { normalizeFeatureName, parseFeatureRef } from '@/services/ArchetypeResolver';
 
 export class FirebaseCharacterService {
   private static readonly COLLECTION = 'characters';
@@ -99,7 +100,7 @@ export class FirebaseCharacterService {
     }
 
     const data = docSnap.data();
-    const character = this.deserializeFromFirestore(data);
+    const character = this.coerceLegacyArchetypes(this.deserializeFromFirestore(data));
     let enriched = character;
     try {
       enriched = await this.mergeClassFeatureResourcePools(character);
@@ -124,6 +125,76 @@ export class FirebaseCharacterService {
         ...enriched.info,
         firebaseId: docSnap.id,
       },
+    };
+  }
+
+  /**
+   * Coerces legacy archetype fields on each ClassEntry to the new `archetypes`
+   * array shape introduced in the archetype resolver slice.
+   *
+   * - `archetypeId`/`archetypeName` scalars → single-element `archetypes` array
+   *   with empty replacedFeatures/modifiedFeatures (the resolver will correct on
+   *   the next archetype interaction)
+   * - `archetype: string[]` IDs → entries mapped to `archetypes` array by name
+   *
+   * Skips entries that already carry an `archetypes` array.
+   */
+  private static coerceLegacyArchetypes(character: Character): Character {
+    const needsCoercion = character.classes.classes.some(
+      (cls) =>
+        cls.archetypes === undefined &&
+        (cls.archetypeId !== undefined ||
+          cls.archetypeName !== undefined ||
+          (cls.archetype !== undefined && cls.archetype.length > 0)),
+    );
+    if (!needsCoercion) return character;
+
+    const enriched = character.classes.classes.map((cls) => {
+      if (cls.archetypes !== undefined) return cls;
+
+      if (cls.archetypeId !== undefined || cls.archetypeName !== undefined) {
+        const scalarEntry = {
+          id: cls.archetypeId ?? cls.archetypeName ?? '',
+          name: cls.archetypeName ?? cls.archetypeId ?? '',
+          replacedFeatures: [] as string[],
+          modifiedFeatures: [] as string[],
+        };
+        const arrayEntries = (cls.archetype ?? [])
+          .filter((name) => name !== scalarEntry.name)
+          .map((name) => ({
+            id: name,
+            name,
+            replacedFeatures: [] as string[],
+            modifiedFeatures: [] as string[],
+          }));
+        return {
+          ...cls,
+          archetypes: [scalarEntry, ...arrayEntries],
+        };
+      }
+
+      if (cls.archetype !== undefined && cls.archetype.length > 0) {
+        return {
+          ...cls,
+          // Backfill deprecated scalars so consumers like EidolonPoolService
+          // that read archetypeId directly are not broken by the coercion.
+          archetypeId: cls.archetypeId ?? cls.archetype[0],
+          archetypeName: cls.archetypeName ?? cls.archetype[0],
+          archetypes: cls.archetype.map((name) => ({
+            id: name,
+            name,
+            replacedFeatures: [] as string[],
+            modifiedFeatures: [] as string[],
+          })),
+        };
+      }
+
+      return cls;
+    });
+
+    return {
+      ...character,
+      classes: { ...character.classes, classes: enriched },
     };
   }
 
@@ -187,8 +258,16 @@ export class FirebaseCharacterService {
         ...f,
         effects: f.effects ?? [],
       }));
+      // Features intentionally removed by an applied archetype must not be
+      // re-injected from the class doc — that would undo the archetype on load.
+      const archetypeReplacedNames = new Set(
+        (cls.archetypes ?? [])
+          .flatMap((a) => a.replacedFeatures)
+          .map((r) => parseFeatureRef(r).root),
+      );
       const missingFeatures = (firestoreFeatures ?? [])
         .filter((f) => f.level <= cls.level)
+        .filter((f) => !archetypeReplacedNames.has(normalizeFeatureName(f.name)))
         .filter(
           (f) =>
             !normalizedStored.some(
@@ -352,6 +431,11 @@ export class FirebaseCharacterService {
   private static deserializeFromFirestore(data: Record<string, unknown>): Character {
     const character = data as unknown as Character;
 
+    // Strip Firestore-internal fields that are not part of the Character schema.
+    // updatedAt is written by serverTimestamp() and returns as a Firestore Timestamp
+    // object, which is not serializable and not a Character field.
+    delete (character as unknown as Record<string, unknown>).updatedAt;
+
     // Convert timestamp fields back to Date — handles string (from JSON), Firestore Timestamp, and Date
     if (data.lastUpdated && typeof data.lastUpdated === 'string') {
       character.lastUpdated = new Date(data.lastUpdated);
@@ -385,8 +469,25 @@ export class FirebaseCharacterService {
     character.equipment ??= CharacterService.createDefaultEquipment();
     character.equipment.equippedSlots ??= {};
     for (const companion of character.companions) {
-      companion.equipment ??= { armor: [], weapons: [], magicItems: [], gear: [], equippedSlots: {} };
+      companion.equipment ??= {
+        armor: [],
+        weapons: [],
+        magicItems: [],
+        gear: [],
+        equippedSlots: {},
+      };
       companion.equipment.equippedSlots ??= {};
+    }
+
+    // Schema migration: manualMisc split (issue #439)
+    // Legacy misc held the pipeline-computed stacked total; we cannot distinguish
+    // that from a user entry at migration time. Default manualMisc to 0 so the
+    // pipeline does not double-count the bonus it is about to recompute into misc.
+    for (const key of ['fortitude', 'reflex', 'will'] as const) {
+      const save = character.combatStats?.savingThrows?.[key];
+      if (save && save.manualMisc === undefined) {
+        save.manualMisc = 0;
+      }
     }
 
     return character;

@@ -212,7 +212,10 @@ export class StaticGameDataConnector implements GameDataConnector {
         return ALL_PHRENIC_AMPLIFICATIONS as ClassOptionBase[];
 
       case 'deities':
-        return ALL_DEITIES.map((d) => ({ ...d, description: d.description ?? '' })) as ClassOptionBase[];
+        return ALL_DEITIES.map((d) => ({
+          ...d,
+          description: d.description ?? '',
+        })) as ClassOptionBase[];
 
       case 'spells': {
         const classNames = filters.classNames ?? [];
@@ -423,3 +426,7 @@ export class StaticGameDataConnector implements GameDataConnector {
     return ALL_EIDOLON_SUBTYPES;
   }
 }
+
+// Re-exported for CI lint tests that need direct access to seed data arrays.
+// Tests must import these through this connector rather than from src/data/ directly.
+export { ALL_ARCHETYPES, ALL_EXPANDED_CLASSES };
