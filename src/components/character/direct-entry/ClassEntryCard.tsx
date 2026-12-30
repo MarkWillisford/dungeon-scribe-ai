@@ -14,6 +14,7 @@ import {
   removeClass,
   updateClassLevel,
   updateClassArchetype,
+  addClassArchetype,
   updateClassSpellcastingAdvancement,
   toggleClassPrereqOverride,
   toggleFavoredClass,
@@ -37,6 +38,7 @@ import {
 import { type ClassChoiceDefinition } from '@/types/classChoices';
 import { type ClassChoice } from '@/types/classes';
 import { ArchetypePickerSheet } from './ArchetypePickerSheet';
+import type { ArchetypeData } from '@/data/classes/types';
 import type { AnimalCompanionEntry } from '@/types/animalCompanions';
 import { makeCompanionInstanceId } from '@/utils/companionUtils';
 import { EidolonSection } from './EidolonSection';
@@ -61,7 +63,8 @@ function isMutuallyExcludedFilled(featureName: string, classChoices: ClassChoice
 // class choice (Beastmaster gets 1 + INT mod). Detected here so the
 // "+ Add Companion" button appears only for these.
 function classSupportsMultipleCompanions(entry: ClassEntry): boolean {
-  return entry.name === 'Ranger' && entry.archetypeName === 'Beastmaster';
+  const archetypeName = entry.archetypes?.[0]?.name ?? entry.archetypeName;
+  return entry.name === 'Ranger' && archetypeName === 'Beastmaster';
 }
 
 // ---- Source badge ----
@@ -987,6 +990,7 @@ export function ClassEntryCard({ entry, dragHandle }: ClassEntryCardProps) {
   const [definitionsAttempt, setDefinitionsAttempt] = useState(0);
   const [archetypeLoadedClass, setArchetypeLoadedClass] = useState<string | null>(null);
   const [archetypeExists, setArchetypeExists] = useState(false);
+  const [classArchetypes, setClassArchetypes] = useState<ArchetypeData[]>([]);
   const hasArchetypes = archetypeLoadedClass === entry.name ? archetypeExists : null;
   const characterDeity = useAppSelector((state) => state.characterEntry.character.info.deity);
   const allClasses = useAppSelector((state) => state.characterEntry.character.classes.classes);
@@ -1023,12 +1027,14 @@ export function ClassEntryCard({ entry, dragHandle }: ClassEntryCardProps) {
     GameDataService.getArchetypesByClass(entry.name)
       .then((archetypes) => {
         if (!cancelled) {
+          setClassArchetypes(archetypes);
           setArchetypeExists(archetypes.length > 0);
           setArchetypeLoadedClass(entry.name);
         }
       })
       .catch(() => {
         if (!cancelled) {
+          setClassArchetypes([]);
           setArchetypeExists(false);
           setArchetypeLoadedClass(entry.name);
         }
@@ -1151,10 +1157,17 @@ export function ClassEntryCard({ entry, dragHandle }: ClassEntryCardProps) {
             <Text
               style={[
                 styles.archetypePlaceholder,
-                { color: entry.archetypeName ? colors.text.primary : colors.text.tertiary },
+                {
+                  color:
+                    (entry.archetypes?.[0]?.name ?? entry.archetypeName)
+                      ? colors.text.primary
+                      : colors.text.tertiary,
+                },
               ]}
             >
-              {hasArchetypes === null ? '…' : (entry.archetypeName ?? 'none 🔍')}
+              {hasArchetypes === null
+                ? '…'
+                : (entry.archetypes?.[0]?.name ?? entry.archetypeName) || 'none 🔍'}
             </Text>
           </Pressable>
         )}
@@ -1231,10 +1244,33 @@ export function ClassEntryCard({ entry, dragHandle }: ClassEntryCardProps) {
         visible={archetypePickerOpen}
         title={`${entry.name} — Choose Archetype`}
         className={entry.name}
-        onSelect={({ archetypeId, archetypeName }) => {
-          dispatch(
-            updateClassArchetype({ id: entry.id ?? entry.name, archetypeId, archetypeName }),
-          );
+        onSelect={({ archetypeId, archetypeName, archetypeData }) => {
+          const outgoingName = entry.archetypes?.[0]?.name;
+          const outgoingArchetypeData = outgoingName
+            ? classArchetypes.find((a) => a.name === outgoingName)
+            : undefined;
+          if (archetypeData && archetypeId) {
+            const baseFeatures = classData?.classFeatures ?? [];
+            dispatch(
+              addClassArchetype({
+                classId: entry.id ?? entry.name,
+                archetypeId,
+                archetype: archetypeData,
+                baseFeatures,
+                outgoingArchetypeData,
+              }),
+            );
+          } else {
+            dispatch(
+              updateClassArchetype({
+                id: entry.id ?? entry.name,
+                archetypeId: undefined,
+                archetypeName: undefined,
+                baseFeatures: classData?.classFeatures ?? [],
+                outgoingArchetypeData,
+              }),
+            );
+          }
           setArchetypePickerOpen(false);
         }}
         onClose={() => setArchetypePickerOpen(false)}
