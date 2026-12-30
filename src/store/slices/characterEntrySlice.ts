@@ -841,6 +841,9 @@ const characterEntrySlice = createSlice({
       if (!cls) return;
       if (archetype.className.toLowerCase() !== cls.name.toLowerCase()) return;
 
+      // Idempotency guard: reject if this archetype ID is already in the list.
+      if ((cls.archetypes ?? []).some((a) => a.id === archetypeId)) return;
+
       // Safety net: reject the archetype if it clashes with any already-selected archetype.
       const clashResult = checkClash(archetype, cls.archetypes ?? []);
       if (clashResult.status === 'clash-hardblock') return;
