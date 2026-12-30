@@ -15,6 +15,7 @@ import {
   updateClassLevel,
   updateClassArchetype,
   addClassArchetype,
+  removeClassArchetype,
   updateClassSpellcastingAdvancement,
   toggleClassPrereqOverride,
   toggleFavoredClass,
@@ -39,7 +40,7 @@ import { type ClassChoiceDefinition } from '@/types/classChoices';
 import { type ClassChoice } from '@/types/classes';
 import { ArchetypePickerSheet, archetypeDocId } from './ArchetypePickerSheet';
 import type { ArchetypeData } from '@/data/classes/types';
-import { checkGate } from '@/services/ArchetypeResolver';
+import { checkGate, checkClash } from '@/services/ArchetypeResolver';
 import type { AnimalCompanionEntry } from '@/types/animalCompanions';
 import { makeCompanionInstanceId } from '@/utils/companionUtils';
 import { EidolonSection } from './EidolonSection';
@@ -76,6 +77,83 @@ const SOURCE_COLORS: Record<string, { bg: string; text: string }> = {
   homebrew: { bg: 'rgba(139,92,246,0.2)', text: '#8B5CF6' },
   campaign: { bg: 'rgba(16,185,129,0.2)', text: '#10B981' },
 };
+
+// ---- Archetype chips section ----
+
+export interface ArchetypeEntry {
+  id: string;
+  name: string;
+}
+
+export interface ArchetypeChipsSectionProps {
+  archetypes: ArchetypeEntry[];
+  hasArchetypes: boolean | null;
+  onRemoveArchetype: (archetypeId: string) => void;
+  onAddArchetype: () => void;
+  colors: {
+    text: { primary: string; secondary: string; tertiary: string };
+    border?: { DEFAULT: string };
+  };
+  isDark: boolean;
+}
+
+export function ArchetypeChipsSection({
+  archetypes,
+  hasArchetypes,
+  onRemoveArchetype,
+  onAddArchetype,
+  colors,
+  isDark,
+}: ArchetypeChipsSectionProps) {
+  return (
+    <View style={styles.archetypeSection}>
+      <Text style={[styles.fieldLabel, { color: colors.text.secondary }]}>Archetype</Text>
+      {hasArchetypes === null ? (
+        <Text style={[styles.archetypePlaceholder, { color: colors.text.tertiary }]}>…</Text>
+      ) : archetypes.length === 0 ? (
+        <Text style={[styles.archetypePlaceholder, { color: colors.text.tertiary }]}>none 🔍</Text>
+      ) : (
+        <View style={styles.archetypeChipRow}>
+          {archetypes.map((arch) => (
+            <View
+              key={arch.id}
+              style={[
+                styles.archetypeChip,
+                {
+                  backgroundColor: isDark ? 'rgba(139,92,246,0.15)' : 'rgba(139,92,246,0.08)',
+                  borderColor: '#8B5CF6',
+                },
+              ]}
+            >
+              <Text style={[styles.archetypeChipText, { color: colors.text.primary }]}>
+                {arch.name}
+              </Text>
+              <Pressable
+                onPress={() => onRemoveArchetype(arch.id)}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={`Remove ${arch.name} archetype`}
+              >
+                <Text style={[styles.archetypeChipX, { color: '#8B5CF6' }]}>✕</Text>
+              </Pressable>
+            </View>
+          ))}
+        </View>
+      )}
+      <Pressable
+        onPress={onAddArchetype}
+        disabled={hasArchetypes === null}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel="Add archetype"
+      >
+        <Text style={[styles.addArchetypeLink, { color: colors.text.tertiary }]}>
+          + Add archetype
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
 
 function SourceBadge({ source }: { source: string }) {
   const badge = SOURCE_COLORS[source] ?? SOURCE_COLORS.homebrew;
@@ -1070,9 +1148,12 @@ export function ClassEntryCard({ entry, dragHandle }: ClassEntryCardProps) {
         }
       }
 
-      // Single archetype per class: a new selection replaces all existing archetypes,
-      // so clash detection against the outgoing archetype is not applicable here.
-      // Clash detection will be restored for stacking (#404).
+      const clashResult = checkClash(archetype, selectedArchetypes);
+      if (clashResult.status === 'clash-hardblock') {
+        const conflictName = clashResult.conflicts[0]?.withArchetype ?? 'existing archetype';
+        result[id] = `Clashes with ${conflictName}`;
+        continue;
+      }
     }
     return result;
   }, [loadedArchetypes, entry.archetypes, entry.name, classData]);
@@ -1176,30 +1257,27 @@ export function ClassEntryCard({ entry, dragHandle }: ClassEntryCardProps) {
           </Pressable>
         )}
         {hasArchetypes !== false && (
-          <Pressable
-            onPress={() => setArchetypePickerOpen(true)}
-            disabled={hasArchetypes === null}
-            style={styles.archetypeButton}
-            accessibilityRole="button"
-            accessibilityLabel="Choose archetype"
-          >
-            <Text style={[styles.fieldLabel, { color: colors.text.secondary }]}>Archetype</Text>
-            <Text
-              style={[
-                styles.archetypePlaceholder,
-                {
-                  color:
-                    (entry.archetypes?.[0]?.name ?? entry.archetypeName)
-                      ? colors.text.primary
-                      : colors.text.tertiary,
-                },
-              ]}
-            >
-              {hasArchetypes === null
-                ? '…'
-                : (entry.archetypes?.[0]?.name ?? entry.archetypeName) || 'none 🔍'}
-            </Text>
-          </Pressable>
+          <ArchetypeChipsSection
+            archetypes={entry.archetypes ?? []}
+            hasArchetypes={hasArchetypes}
+            onRemoveArchetype={(archetypeId) => {
+              const remaining = (entry.archetypes ?? []).filter((a) => a.id !== archetypeId);
+              const remainingArchetypeData = remaining
+                .map((a) => loadedArchetypes.find((la) => la.name === a.name))
+                .filter((a): a is ArchetypeData => a !== undefined);
+              dispatch(
+                removeClassArchetype({
+                  classId: entry.id ?? entry.name,
+                  archetypeId,
+                  baseFeatures: classData?.classFeatures ?? [],
+                  remainingArchetypeData,
+                }),
+              );
+            }}
+            onAddArchetype={() => setArchetypePickerOpen(true)}
+            colors={colors}
+            isDark={isDark}
+          />
         )}
       </View>
 
@@ -1781,11 +1859,40 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     minHeight: 38,
   },
-  archetypeButton: {
+  archetypeSection: {
     flexDirection: 'row',
     alignItems: 'center',
     flex: 1,
-    gap: 8,
+    gap: 6,
+    flexWrap: 'wrap',
+  },
+  archetypeChipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 4,
+  },
+  archetypeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    gap: 4,
+  },
+  archetypeChipText: {
+    fontFamily: 'LibreBaskerville',
+    fontSize: 12,
+  },
+  archetypeChipX: {
+    fontSize: 10,
+    fontWeight: '700',
+    lineHeight: 14,
+  },
+  addArchetypeLink: {
+    fontFamily: 'LibreBaskerville',
+    fontSize: 11,
+    textDecorationLine: 'underline',
   },
   archetypePlaceholder: {
     fontFamily: 'LibreBaskerville',

@@ -841,31 +841,15 @@ const characterEntrySlice = createSlice({
       if (!cls) return;
       if (archetype.className.toLowerCase() !== cls.name.toLowerCase()) return;
 
-      // Safety net: reject the archetype if it clashes with any REMAINING (non-replaced)
-      // archetypes. Single archetype per class (this PR): any new archetype replaces all
-      // existing ones, so the remaining set is empty. For stacking (#404), pass the
-      // archetypes that will not be replaced.
-      const clashResult = checkClash(archetype, []);
+      // Safety net: reject the archetype if it clashes with any already-selected archetype.
+      const clashResult = checkClash(archetype, cls.archetypes ?? []);
       if (clashResult.status === 'clash-hardblock') return;
 
-      const baseAsFeatures = baseFeatures
-        .filter((f) => f.level <= cls.level)
-        .map((f) => ({
-          id: f.id,
-          name: f.name,
-          description: f.description,
-          shortDescription: f.shortDescription,
-          activationMode: f.activationMode,
-          level: f.level,
-          effects: f.effects ?? [],
-          resourcePool: f.resourcePool,
-          activationCost: f.activationCost,
-          maintenanceCost: f.maintenanceCost,
-        }));
-
       if (baseFeatures.length > 0) {
-        // Catalog loaded: start from base, preserve choice-granted/manual features.
-        // Features not in the base catalog and not granted by the outgoing archetype are extras.
+        // Catalog loaded: apply new archetype incrementally on top of the already-resolved
+        // feature set (base + all previously selected archetypes). Extras (choice-granted /
+        // manual features not in the base catalog and not granted by any archetype) are
+        // preserved.
         const baseNames = new Set(baseFeatures.map((f) => f.name));
         const prevGrantedNames = new Set(
           (cls.archetypes ?? []).flatMap((a) => a.grantedFeatures ?? []),
@@ -873,7 +857,10 @@ const characterEntrySlice = createSlice({
         const extraFeatures = cls.classFeatures.filter(
           (f) => !baseNames.has(f.name) && !prevGrantedNames.has(f.name),
         );
-        const resolution = resolveArchetype(baseAsFeatures, archetype);
+        const extraNames = new Set(extraFeatures.map((f) => f.name));
+        // workingFeatures = resolved state so far (without extras)
+        const workingFeatures = cls.classFeatures.filter((f) => !extraNames.has(f.name));
+        const resolution = resolveArchetype(workingFeatures, archetype);
         const resolvedNames = new Set(resolution.features.map((f) => f.name));
         cls.classFeatures = [
           ...resolution.features.filter((f) => f.level <= cls.level),
@@ -885,8 +872,9 @@ const characterEntrySlice = createSlice({
         cls.classFeatures = resolution.features.filter((f) => f.level <= cls.level);
       }
 
-      // Replace the archetype (single archetype per class for this PR; stacking is #404).
+      // Append the new archetype (multi-archetype stacking).
       cls.archetypes = [
+        ...(cls.archetypes ?? []),
         {
           id: archetypeId,
           name: archetype.name,
@@ -896,9 +884,80 @@ const characterEntrySlice = createSlice({
         },
       ];
       cls.archetype = [];
-      // Keep deprecated scalar fields in sync for backward compat consumers.
-      cls.archetypeId = archetypeId;
-      cls.archetypeName = archetype.name;
+      // Only update deprecated scalar fields when there is no existing primary archetype,
+      // so backward-compat consumers always see the first/oldest archetype.
+      if (!cls.archetypeId) {
+        cls.archetypeId = archetypeId;
+        cls.archetypeName = archetype.name;
+      }
+      state.isDirty = true;
+    },
+
+    removeClassArchetype(
+      state,
+      action: PayloadAction<{
+        classId: string;
+        archetypeId: string;
+        baseFeatures: ClassFeatureData[];
+        remainingArchetypeData: ArchetypeData[];
+      }>,
+    ) {
+      const { classId, archetypeId, baseFeatures, remainingArchetypeData } = action.payload;
+      const cls = state.character.classes.classes.find((c) => (c.id ?? c.name) === classId);
+      if (!cls) return;
+
+      const removingEntry = (cls.archetypes ?? []).find((a) => a.id === archetypeId);
+
+      if (baseFeatures.length > 0) {
+        // Calculate extras before modifying archetypes: features not in the base catalog
+        // and not granted by any currently selected archetype (including the one being removed).
+        const baseNames = new Set(baseFeatures.map((f) => f.name));
+        const allPrevGrantedNames = new Set(
+          (cls.archetypes ?? []).flatMap((a) => a.grantedFeatures ?? []),
+        );
+        const extraFeatures = cls.classFeatures.filter(
+          (f) => !baseNames.has(f.name) && !allPrevGrantedNames.has(f.name),
+        );
+
+        cls.archetypes = (cls.archetypes ?? []).filter((a) => a.id !== archetypeId);
+
+        // Re-run from scratch: start from base and apply all remaining archetypes in order.
+        let currentFeatures: ClassEntry['classFeatures'] = baseFeatures
+          .filter((f) => f.level <= cls.level)
+          .map((f) => ({
+            id: f.id,
+            name: f.name,
+            description: f.description,
+            shortDescription: f.shortDescription,
+            activationMode: f.activationMode,
+            level: f.level,
+            effects: f.effects ?? [],
+            resourcePool: f.resourcePool,
+            activationCost: f.activationCost,
+            maintenanceCost: f.maintenanceCost,
+          }));
+        for (const archetypeData of remainingArchetypeData) {
+          const resolution = resolveArchetype(currentFeatures, archetypeData);
+          currentFeatures = resolution.features;
+        }
+        const resolvedNames = new Set(currentFeatures.map((f) => f.name));
+        cls.classFeatures = [
+          ...currentFeatures.filter((f) => f.level <= cls.level),
+          ...extraFeatures.filter((f) => f.level <= cls.level && !resolvedNames.has(f.name)),
+        ];
+      } else {
+        cls.archetypes = (cls.archetypes ?? []).filter((a) => a.id !== archetypeId);
+        // Best-effort without base catalog: remove the archetype's granted features.
+        if (removingEntry) {
+          const grantedNames = new Set(removingEntry.grantedFeatures ?? []);
+          cls.classFeatures = cls.classFeatures.filter((f) => !grantedNames.has(f.name));
+        }
+      }
+
+      // Keep deprecated scalar fields pointing at the first remaining archetype.
+      const firstRemaining = cls.archetypes?.[0];
+      cls.archetypeId = firstRemaining?.id;
+      cls.archetypeName = firstRemaining?.name;
       state.isDirty = true;
     },
 
@@ -2353,6 +2412,7 @@ export const {
   setClassHitDiceAll,
   updateClassArchetype,
   addClassArchetype,
+  removeClassArchetype,
   updateClassSpellcastingAdvancement,
   upsertClassChoice,
   toggleClassPrereqOverride,

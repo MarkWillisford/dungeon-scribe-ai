@@ -31,6 +31,7 @@ import reducer, {
   updateClassLevel,
   updateClassArchetype,
   addClassArchetype,
+  removeClassArchetype,
   updateClassSpellcastingAdvancement,
   upsertClassChoice,
   toggleClassPrereqOverride,
@@ -1289,7 +1290,7 @@ describe('characterEntrySlice — classes', () => {
       expect(state.character.classes.classes[0].classFeatures).toHaveLength(before);
     });
 
-    it('replaces an existing archetype when a new one is applied', () => {
+    it('appends a second compatible archetype to cls.archetypes', () => {
       let state = reducer(makeInitialState(), addClass(makeCavalierBase()));
       state = reducer(
         state,
@@ -1318,8 +1319,78 @@ describe('characterEntrySlice — classes', () => {
         }),
       );
       const archetypes = state.character.classes.classes[0].archetypes;
+      expect(archetypes).toHaveLength(2);
+      expect(archetypes![0].id).toBe('cavalier-lore-warden');
+      expect(archetypes![1].id).toBe('cavalier-daring-champion');
+    });
+
+    it('applies second archetype incrementally on top of first', () => {
+      let state = reducer(makeInitialState(), addClass(makeCavalierBase()));
+      state = reducer(
+        state,
+        addClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-lore-warden',
+          archetype: {
+            name: 'Lore Warden',
+            className: 'Cavalier',
+            description: '',
+            replacedFeatures: [],
+            modifiedFeatures: [],
+            newFeatures: [],
+            source: 'APG',
+          },
+          baseFeatures: makeBaseFeatures(),
+        }),
+      );
+      state = reducer(
+        state,
+        addClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-daring-champion',
+          archetype: makeDaringChampionArchetype(),
+          baseFeatures: makeBaseFeatures(),
+        }),
+      );
+      const names = state.character.classes.classes[0].classFeatures.map((f) => f.name);
+      expect(names).not.toContain('Tactician');
+      expect(names).toContain('Panache');
+      expect(names).toContain('Mount');
+    });
+
+    it('rejects a clashing second archetype', () => {
+      let state = reducer(makeInitialState(), addClass(makeCavalierBase()));
+      state = reducer(
+        state,
+        addClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-daring-champion',
+          archetype: makeDaringChampionArchetype(),
+          baseFeatures: makeBaseFeatures(),
+        }),
+      );
+      // A second archetype that also replaces Tactician clashes with Daring Champion
+      const featureCountBefore = state.character.classes.classes[0].classFeatures.length;
+      state = reducer(
+        state,
+        addClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-other',
+          archetype: {
+            name: 'Other',
+            className: 'Cavalier',
+            description: '',
+            replacedFeatures: ['Tactician'],
+            modifiedFeatures: [],
+            newFeatures: [],
+            source: 'APG',
+          },
+          baseFeatures: makeBaseFeatures(),
+        }),
+      );
+      const archetypes = state.character.classes.classes[0].archetypes;
       expect(archetypes).toHaveLength(1);
-      expect(archetypes![0].id).toBe('cavalier-daring-champion');
+      expect(state.character.classes.classes[0].classFeatures).toHaveLength(featureCountBefore);
     });
 
     it('preserves choice-granted features when applying an archetype', () => {
@@ -1399,6 +1470,283 @@ describe('characterEntrySlice — classes', () => {
         updateClassArchetype({ id: 'cls-1', archetypeId: undefined, archetypeName: undefined }),
       );
       expect(state.character.classes.classes[0].archetypes).toEqual([]);
+    });
+  });
+
+  describe('removeClassArchetype', () => {
+    function makeCavalierBase() {
+      return makeClass('cls-1', {
+        name: 'Cavalier',
+        level: 3,
+        classFeatures: [
+          { name: 'Mount', level: 1, description: 'You have a mount.', effects: [] },
+          { name: 'Order', level: 1, description: 'You belong to an order.', effects: [] },
+          {
+            name: 'Tactician',
+            level: 1,
+            description: 'You can share teamwork feats.',
+            effects: [],
+          },
+        ],
+      });
+    }
+
+    function makeDaringChampion(): import('@/data/classes/types').ArchetypeData {
+      return {
+        name: 'Daring Champion',
+        className: 'Cavalier',
+        description: '',
+        replacedFeatures: ['Tactician'],
+        modifiedFeatures: ['Mount'],
+        newFeatures: [
+          { name: 'Panache', level: 1, description: 'Pool of panache points.', effects: [] },
+        ],
+        source: 'ACG',
+      };
+    }
+
+    function makeBaseFeatures() {
+      return [
+        { name: 'Mount', level: 1, description: 'You have a mount.' },
+        { name: 'Order', level: 1, description: 'You belong to an order.' },
+        { name: 'Tactician', level: 1, description: 'You can share teamwork feats.' },
+      ];
+    }
+
+    it('removes the archetype from cls.archetypes', () => {
+      let state = reducer(makeInitialState(), addClass(makeCavalierBase()));
+      state = reducer(
+        state,
+        addClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-daring-champion',
+          archetype: makeDaringChampion(),
+          baseFeatures: makeBaseFeatures(),
+        }),
+      );
+      state = reducer(
+        state,
+        removeClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-daring-champion',
+          baseFeatures: makeBaseFeatures(),
+          remainingArchetypeData: [],
+        }),
+      );
+      expect(state.character.classes.classes[0].archetypes).toEqual([]);
+    });
+
+    it('restores base features replaced by the removed archetype', () => {
+      let state = reducer(makeInitialState(), addClass(makeCavalierBase()));
+      state = reducer(
+        state,
+        addClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-daring-champion',
+          archetype: makeDaringChampion(),
+          baseFeatures: makeBaseFeatures(),
+        }),
+      );
+      state = reducer(
+        state,
+        removeClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-daring-champion',
+          baseFeatures: makeBaseFeatures(),
+          remainingArchetypeData: [],
+        }),
+      );
+      const names = state.character.classes.classes[0].classFeatures.map((f) => f.name);
+      expect(names).toContain('Tactician');
+      expect(names).not.toContain('Panache');
+    });
+
+    it('re-applies remaining archetypes from scratch after removal', () => {
+      let state = reducer(makeInitialState(), addClass(makeCavalierBase()));
+      const loреWarden: import('@/data/classes/types').ArchetypeData = {
+        name: 'Lore Warden',
+        className: 'Cavalier',
+        description: '',
+        replacedFeatures: ['Order'],
+        modifiedFeatures: [],
+        newFeatures: [
+          { name: 'Scholastic', level: 1, description: 'Extra knowledge.', effects: [] },
+        ],
+        source: 'APG',
+      };
+      state = reducer(
+        state,
+        addClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-daring-champion',
+          archetype: makeDaringChampion(),
+          baseFeatures: makeBaseFeatures(),
+        }),
+      );
+      state = reducer(
+        state,
+        addClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-lore-warden',
+          archetype: loреWarden,
+          baseFeatures: makeBaseFeatures(),
+        }),
+      );
+      // Remove Daring Champion; Lore Warden should remain applied
+      state = reducer(
+        state,
+        removeClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-daring-champion',
+          baseFeatures: makeBaseFeatures(),
+          remainingArchetypeData: [loреWarden],
+        }),
+      );
+      const names = state.character.classes.classes[0].classFeatures.map((f) => f.name);
+      expect(names).toContain('Tactician'); // restored: only DC removed it
+      expect(names).not.toContain('Panache'); // DC's grant is gone
+      expect(names).not.toContain('Order'); // Lore Warden still replaces Order
+      expect(names).toContain('Scholastic'); // Lore Warden's grant remains
+    });
+
+    it('updates deprecated scalar fields to first remaining archetype', () => {
+      let state = reducer(makeInitialState(), addClass(makeCavalierBase()));
+      const loреWarden2: import('@/data/classes/types').ArchetypeData = {
+        name: 'Lore Warden',
+        className: 'Cavalier',
+        description: '',
+        replacedFeatures: [],
+        modifiedFeatures: [],
+        newFeatures: [],
+        source: 'APG',
+      };
+      state = reducer(
+        state,
+        addClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-daring-champion',
+          archetype: makeDaringChampion(),
+          baseFeatures: makeBaseFeatures(),
+        }),
+      );
+      state = reducer(
+        state,
+        addClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-lore-warden',
+          archetype: loреWarden2,
+          baseFeatures: makeBaseFeatures(),
+        }),
+      );
+      state = reducer(
+        state,
+        removeClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-daring-champion',
+          baseFeatures: makeBaseFeatures(),
+          remainingArchetypeData: [loреWarden2],
+        }),
+      );
+      const cls = state.character.classes.classes[0];
+      expect(cls.archetypeId).toBe('cavalier-lore-warden');
+      expect(cls.archetypeName).toBe('Lore Warden');
+    });
+
+    it('clears deprecated scalar fields when last archetype is removed', () => {
+      let state = reducer(makeInitialState(), addClass(makeCavalierBase()));
+      state = reducer(
+        state,
+        addClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-daring-champion',
+          archetype: makeDaringChampion(),
+          baseFeatures: makeBaseFeatures(),
+        }),
+      );
+      state = reducer(
+        state,
+        removeClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-daring-champion',
+          baseFeatures: makeBaseFeatures(),
+          remainingArchetypeData: [],
+        }),
+      );
+      const cls = state.character.classes.classes[0];
+      expect(cls.archetypeId).toBeUndefined();
+      expect(cls.archetypeName).toBeUndefined();
+    });
+
+    it('sets isDirty', () => {
+      let state = reducer(makeInitialState(), addClass(makeCavalierBase()));
+      state = reducer(
+        state,
+        addClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-daring-champion',
+          archetype: makeDaringChampion(),
+          baseFeatures: makeBaseFeatures(),
+        }),
+      );
+      state = { ...state, isDirty: false };
+      state = reducer(
+        state,
+        removeClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-daring-champion',
+          baseFeatures: makeBaseFeatures(),
+          remainingArchetypeData: [],
+        }),
+      );
+      expect(state.isDirty).toBe(true);
+    });
+
+    it('is a no-op when classId is not found', () => {
+      let state = reducer(makeInitialState(), addClass(makeCavalierBase()));
+      state = reducer(
+        state,
+        addClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-daring-champion',
+          archetype: makeDaringChampion(),
+          baseFeatures: makeBaseFeatures(),
+        }),
+      );
+      const featureCountBefore = state.character.classes.classes[0].classFeatures.length;
+      state = reducer(
+        state,
+        removeClassArchetype({
+          classId: 'does-not-exist',
+          archetypeId: 'cavalier-daring-champion',
+          baseFeatures: makeBaseFeatures(),
+          remainingArchetypeData: [],
+        }),
+      );
+      expect(state.character.classes.classes[0].classFeatures).toHaveLength(featureCountBefore);
+    });
+
+    it('best-effort removes granted features when no base features provided', () => {
+      let state = reducer(makeInitialState(), addClass(makeCavalierBase()));
+      state = reducer(
+        state,
+        addClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-daring-champion',
+          archetype: makeDaringChampion(),
+          baseFeatures: makeBaseFeatures(),
+        }),
+      );
+      state = reducer(
+        state,
+        removeClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-daring-champion',
+          baseFeatures: [],
+          remainingArchetypeData: [],
+        }),
+      );
+      const names = state.character.classes.classes[0].classFeatures.map((f) => f.name);
+      expect(names).not.toContain('Panache');
     });
   });
 
