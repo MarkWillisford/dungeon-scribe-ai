@@ -875,6 +875,14 @@ const characterEntrySlice = createSlice({
               f.name !== removedFeatureName ||
               (removedFeatureLevel !== undefined && f.level !== removedFeatureLevel),
           );
+          if (state.character.manualFeatureBonuses) {
+            state.character.manualFeatureBonuses = state.character.manualFeatureBonuses.filter(
+              (b) =>
+                !(
+                  b.classEntryId === action.payload.classId && b.featureName === removedFeatureName
+                ),
+            );
+          }
         }
         if (grantedFeature) {
           if (!cls.classFeatures) cls.classFeatures = [];

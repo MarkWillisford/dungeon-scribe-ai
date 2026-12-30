@@ -1591,6 +1591,59 @@ describe('ModifierPipelineService', () => {
       delete (char as Partial<typeof char>).manualFeatureBonuses;
       expect(() => ModifierPipelineService.recalculate(char)).not.toThrow();
     });
+
+    test('bonus with featureLevel is suppressed when entry level drops below featureLevel', async () => {
+      const char = await createTestCharacter();
+      const cls = char.classes.classes[0];
+      const entryId = cls.id ?? cls.name;
+
+      cls.level = 5;
+      char.manualFeatureBonuses = [
+        {
+          classEntryId: entryId,
+          featureName: 'Bravery',
+          featureLevel: 5,
+          bonusType: BonusType.MORALE,
+          target: 'save.will',
+          value: 2,
+        },
+      ];
+
+      // At level 5: bonus source appears in breakdown
+      const level5Breakdown = ModifierPipelineService.getBreakdown(char, 'save.will');
+      expect(level5Breakdown.bonuses.find((b) => b.source === 'Bravery')).toBeDefined();
+
+      // Drop to level 4: bonus is suppressed; stored value is retained
+      cls.level = 4;
+      const level4Breakdown = ModifierPipelineService.getBreakdown(char, 'save.will');
+      expect(level4Breakdown.bonuses.find((b) => b.source === 'Bravery')).toBeUndefined();
+      expect(char.manualFeatureBonuses?.[0].value).toBe(2);
+
+      // Raise back to level 5: stored value reapplies automatically
+      cls.level = 5;
+      const restoredBreakdown = ModifierPipelineService.getBreakdown(char, 'save.will');
+      expect(restoredBreakdown.bonuses.find((b) => b.source === 'Bravery')).toBeDefined();
+    });
+
+    test('bonus without featureLevel always applies (backward compat)', async () => {
+      const char = await createTestCharacter();
+      const cls = char.classes.classes[0];
+      const entryId = cls.id ?? cls.name;
+
+      cls.level = 1;
+      char.manualFeatureBonuses = [
+        {
+          classEntryId: entryId,
+          featureName: 'Weapon Training',
+          bonusType: BonusType.UNTYPED,
+          target: 'attack.melee',
+          value: 1,
+        },
+      ];
+
+      const breakdown = ModifierPipelineService.getBreakdown(char, 'attack.melee');
+      expect(breakdown.bonuses.find((b) => b.source === 'Weapon Training')).toBeDefined();
+    });
   });
 
   describe('getBreakdown: verificationStatus and conditionality', () => {

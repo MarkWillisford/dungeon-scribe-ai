@@ -65,6 +65,15 @@ const STAT_TARGET_OPTIONS: PickerOption[] = [
   { label: 'Speed (base)', value: 'speed.base' },
 ];
 
+// ---- Feature filtering ----
+
+export function getUnmodelledFeaturesForLevel(
+  catalogFeatures: ClassFeatureData[],
+  entryLevel: number,
+): ClassFeatureData[] {
+  return catalogFeatures.filter((f) => f.effectsStatus === 'unmodelled' && f.level <= entryLevel);
+}
+
 // ---- Single unmodelled feature row ----
 
 interface UnmodelledFeatureRowProps {
@@ -113,6 +122,7 @@ function UnmodelledFeatureRow({ classEntryId, feature, existing }: UnmodelledFea
       setManualFeatureBonus({
         classEntryId,
         featureName: feature.name,
+        featureLevel: feature.level,
         bonusType,
         target,
         value: v,
@@ -257,17 +267,12 @@ export function ClassFeatureGapsSection({ entry }: ClassFeatureGapsSectionProps)
   // those entries never acquire an id on load, so name-keyed bonuses stay consistent.
   const entryId = entry.id ?? entry.name;
 
-  const featureKey = entry.classFeatures?.map((f) => f.id ?? f.name).join(',') ?? '';
-
   useEffect(() => {
     let cancelled = false;
     GameDataService.getClassByName(entry.name)
       .then((classData) => {
         if (cancelled || !classData) return;
-        const featureNames = new Set(entry.classFeatures.map((f) => f.name));
-        const unmodelled = classData.classFeatures.filter(
-          (f) => f.effectsStatus === 'unmodelled' && featureNames.has(f.name),
-        );
+        const unmodelled = getUnmodelledFeaturesForLevel(classData.classFeatures, entry.level);
         if (!cancelled) setUnmodelledFeatures(unmodelled);
       })
       .catch(() => {
@@ -276,7 +281,7 @@ export function ClassFeatureGapsSection({ entry }: ClassFeatureGapsSectionProps)
     return () => {
       cancelled = true;
     };
-  }, [entry.name, featureKey]); // eslint-disable-line react-hooks/exhaustive-deps -- featureKey is a stable string derived from entry.classFeatures; using the array reference directly would re-fire on every Redux dispatch
+  }, [entry.name, entry.level]);
 
   if (unmodelledFeatures.length === 0) return null;
 

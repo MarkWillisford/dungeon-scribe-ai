@@ -37,6 +37,7 @@ export interface ManualAbilityBonus {
 export interface ManualFeatureBonus {
   classEntryId: string;
   featureName: string;
+  featureLevel?: number;
   bonusType: BonusType;
   target: EffectTarget;
   value: number;

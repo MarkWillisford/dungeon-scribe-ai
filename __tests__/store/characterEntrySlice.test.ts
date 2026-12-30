@@ -1217,6 +1217,93 @@ describe('characterEntrySlice — classes', () => {
       );
       expect(state.character.classes.classes[0].classChoices).toHaveLength(0);
     });
+
+    it('clears manual feature bonus for a feature removed by class choice', () => {
+      let state = reducer(
+        makeInitialState(),
+        addClass(
+          makeClass('cls-1', {
+            classFeatures: [{ name: 'Trapfinding', description: '', level: 1, effects: [] }],
+          }),
+        ),
+      );
+      state = reducer(
+        state,
+        setManualFeatureBonus({
+          classEntryId: 'cls-1',
+          featureName: 'Trapfinding',
+          featureLevel: 1,
+          bonusType: BonusType.MORALE,
+          target: 'save.will',
+          value: 2,
+        }),
+      );
+      expect(state.character.manualFeatureBonuses).toHaveLength(1);
+
+      const choice = { featureName: 'ArchetypeFeature', takenAtLevel: 1, selection: 'Chosen' };
+      state = reducer(
+        state,
+        upsertClassChoice({
+          classId: 'cls-1',
+          choiceIndex: 0,
+          choice,
+          removedFeatureName: 'Trapfinding',
+        }),
+      );
+
+      expect(state.character.manualFeatureBonuses).toHaveLength(0);
+    });
+
+    it('leaves manual feature bonuses for other features untouched when removing a different feature', () => {
+      let state = reducer(
+        makeInitialState(),
+        addClass(
+          makeClass('cls-1', {
+            classFeatures: [
+              { name: 'Trapfinding', description: '', level: 1, effects: [] },
+              { name: 'Evasion', description: '', level: 2, effects: [] },
+            ],
+          }),
+        ),
+      );
+      state = reducer(
+        state,
+        setManualFeatureBonus({
+          classEntryId: 'cls-1',
+          featureName: 'Trapfinding',
+          featureLevel: 1,
+          bonusType: BonusType.MORALE,
+          target: 'save.will',
+          value: 2,
+        }),
+      );
+      state = reducer(
+        state,
+        setManualFeatureBonus({
+          classEntryId: 'cls-1',
+          featureName: 'Evasion',
+          featureLevel: 2,
+          bonusType: BonusType.UNTYPED,
+          target: 'save.reflex',
+          value: 1,
+        }),
+      );
+      expect(state.character.manualFeatureBonuses).toHaveLength(2);
+
+      const choice = { featureName: 'ArchetypeFeature', takenAtLevel: 1, selection: 'Chosen' };
+      state = reducer(
+        state,
+        upsertClassChoice({
+          classId: 'cls-1',
+          choiceIndex: 0,
+          choice,
+          removedFeatureName: 'Trapfinding',
+        }),
+      );
+
+      expect(state.character.manualFeatureBonuses).toHaveLength(1);
+      expect(state.character.manualFeatureBonuses?.[0].featureName).toBe('Evasion');
+    });
   });
 
   describe('toggleClassPrereqOverride', () => {
