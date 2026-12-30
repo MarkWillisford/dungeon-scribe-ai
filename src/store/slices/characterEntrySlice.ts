@@ -44,7 +44,7 @@ import { CharacterService } from '@/services/CharacterService';
 import { computeCompanionEffectiveLevel } from '@/services/CompanionService';
 import { ModifierPipelineService } from '@/services/ModifierPipelineService';
 import { HitDiceService } from '@/services/HitDiceService';
-import { resolveArchetype } from '@/services/ArchetypeResolver';
+import { resolveArchetype, checkClash } from '@/services/ArchetypeResolver';
 import type { ArchetypeData, ClassFeatureData } from '@/data/classes/types';
 
 // ---- Supporting types ----
@@ -850,6 +850,14 @@ const characterEntrySlice = createSlice({
         action.payload;
       const cls = state.character.classes.classes.find((c) => (c.id ?? c.name) === classId);
       if (!cls) return;
+      if (archetype.className.toLowerCase() !== cls.name.toLowerCase()) return;
+
+      // Safety net: reject the archetype if it clashes with any REMAINING (non-replaced)
+      // archetypes. Single archetype per class (this PR): any new archetype replaces all
+      // existing ones, so the remaining set is empty. For stacking (#404), pass the
+      // archetypes that will not be replaced.
+      const clashResult = checkClash(archetype, []);
+      if (clashResult.status === 'clash-hardblock') return;
 
       const baseAsFeatures = baseFeatures
         .filter((f) => f.level <= cls.level)

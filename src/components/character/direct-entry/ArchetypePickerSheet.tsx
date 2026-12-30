@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   StyleSheet,
   Keyboard,
+  Alert,
 } from 'react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { GameDataService } from '@/services/GameDataService';
@@ -23,7 +24,7 @@ function slug(s: string): string {
     .replace(/^-|-$/g, '');
 }
 
-function archetypeDocId(className: string, name: string): string {
+export function archetypeDocId(className: string, name: string): string {
   return `${slug(className)}-${slug(name)}`;
 }
 
@@ -79,6 +80,8 @@ interface ArchetypePickerSheetProps {
   className: string;
   onSelect: (result: ArchetypePickerResult) => void;
   onClose: () => void;
+  /** Map of archetypeId → human-readable reason. Disabled entries render muted and show the reason on press. */
+  disabledItems?: Record<string, string>;
 }
 
 // ---- Component ----
@@ -89,6 +92,7 @@ export function ArchetypePickerSheet({
   className,
   onSelect,
   onClose,
+  disabledItems = {},
 }: ArchetypePickerSheetProps) {
   const { colors, fantasy, isDark } = useTheme();
   const [query, setQuery] = useState('');
@@ -139,6 +143,13 @@ export function ArchetypePickerSheet({
   };
 
   const handleSelect = (item: ArchetypeItem) => {
+    if (!item.isNone) {
+      const reason = disabledItems[item.key];
+      if (reason) {
+        Alert.alert('Unavailable', reason);
+        return;
+      }
+    }
     setQuery('');
     onSelect({
       archetypeId: item.isNone ? undefined : item.key,
@@ -212,44 +223,52 @@ export function ArchetypePickerSheet({
           keyExtractor={(item) => item.key}
           keyboardShouldPersistTaps="always"
           onScrollBeginDrag={Keyboard.dismiss}
-          renderItem={({ item }) => (
-            <Pressable
-              onPress={() => handleSelect(item)}
-              style={({ pressed }) => [
-                styles.item,
-                {
-                  borderBottomColor: colors.border.DEFAULT,
-                  backgroundColor: pressed
-                    ? isDark
-                      ? 'rgba(212,175,55,0.1)'
-                      : 'rgba(140,90,40,0.06)'
-                    : 'transparent',
-                },
-              ]}
-              accessibilityRole="menuitem"
-            >
-              <Text
-                style={[
-                  styles.archetypeName,
+          renderItem={({ item }) => {
+            const disabledReason = item.isNone ? undefined : disabledItems[item.key];
+            const isDisabled = !!disabledReason;
+            return (
+              <Pressable
+                onPress={() => handleSelect(item)}
+                style={({ pressed }) => [
+                  styles.item,
                   {
-                    color: item.isNone ? colors.text.tertiary : colors.text.primary,
-                    fontStyle: item.isNone ? 'italic' : 'normal',
+                    borderBottomColor: colors.border.DEFAULT,
+                    backgroundColor: pressed
+                      ? isDark
+                        ? 'rgba(212,175,55,0.1)'
+                        : 'rgba(140,90,40,0.06)'
+                      : 'transparent',
+                    opacity: isDisabled ? 0.4 : 1,
                   },
                 ]}
+                accessibilityRole="menuitem"
+                accessibilityState={{ disabled: isDisabled }}
               >
-                {item.label}
-              </Text>
-              {!item.isNone && item.source ? (
-                <Text style={[styles.source, { color: colors.text.tertiary }]}>{item.source}</Text>
-              ) : null}
-              {!item.isNone && item.description ? (
-                <Text style={[styles.description, { color: colors.text.secondary }]}>
-                  {item.description}
-                  {(item.description?.length ?? 0) >= 120 ? '…' : ''}
+                <Text
+                  style={[
+                    styles.archetypeName,
+                    {
+                      color: item.isNone ? colors.text.tertiary : colors.text.primary,
+                      fontStyle: item.isNone ? 'italic' : 'normal',
+                    },
+                  ]}
+                >
+                  {item.label}
                 </Text>
-              ) : null}
-            </Pressable>
-          )}
+                {!item.isNone && item.source ? (
+                  <Text style={[styles.source, { color: colors.text.tertiary }]}>
+                    {item.source}
+                  </Text>
+                ) : null}
+                {!item.isNone && item.description ? (
+                  <Text style={[styles.description, { color: colors.text.secondary }]}>
+                    {item.description}
+                    {(item.description?.length ?? 0) >= 120 ? '…' : ''}
+                  </Text>
+                ) : null}
+              </Pressable>
+            );
+          }}
           contentContainerStyle={styles.listContent}
           ListFooterComponent={
             !isLoading && filtered.length === 1 ? (
