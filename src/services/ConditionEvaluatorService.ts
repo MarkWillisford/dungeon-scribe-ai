@@ -17,14 +17,15 @@ export class ConditionEvaluatorService {
       case 'armor_type':
         return this.evaluateArmorType(condition, character);
 
-      // Condition types not yet implemented in this slice — return false rather
-      // than throwing so the pipeline remains stable as new types are added.
+      // Condition types not yet implemented — pass through so existing
+      // conditional bonuses (e.g. Startoss Style) remain active and
+      // show as conditional in the breakdown rather than being dropped.
       case 'weapon_type':
       case 'weapon_group':
       case 'range':
       case 'target_type':
       case 'custom':
-        return false;
+        return true;
 
       default:
         return false;

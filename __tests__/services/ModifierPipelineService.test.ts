@@ -1094,13 +1094,13 @@ describe('ModifierPipelineService', () => {
       ],
     };
 
-    test('armor_type condition applies when character is unarmored', () => {
-      const baseline = createTestCharacter();
+    test('armor_type condition applies when character is unarmored', async () => {
+      const baseline = await createTestCharacter();
       baseline.equipment.armor = [];
       const baselineDodge =
         ModifierPipelineService.recalculate(baseline).combatStats.armorClass.dodge;
 
-      const char = createTestCharacter();
+      const char = await createTestCharacter();
       char.equipment.armor = [];
       char.classes.classes[0].classFeatures.push(nimbleFeature);
 
@@ -1108,7 +1108,7 @@ describe('ModifierPipelineService', () => {
       expect(result.combatStats.armorClass.dodge).toBe(baselineDodge + 1);
     });
 
-    test('armor_type condition does not apply when character wears medium armor', () => {
+    test('armor_type condition does not apply when character wears medium armor', async () => {
       const mediumArmor = [
         {
           acBonus: 5,
@@ -1116,15 +1116,15 @@ describe('ModifierPipelineService', () => {
           equipped: true,
           type: 'medium',
           name: 'Chainmail',
-        } as unknown as ReturnType<typeof createTestCharacter>['equipment']['armor'][0],
+        } as unknown as Awaited<ReturnType<typeof createTestCharacter>>['equipment']['armor'][0],
       ];
 
-      const baseline = createTestCharacter();
+      const baseline = await createTestCharacter();
       baseline.equipment.armor = mediumArmor;
       const baselineDodge =
         ModifierPipelineService.recalculate(baseline).combatStats.armorClass.dodge;
 
-      const char = createTestCharacter();
+      const char = await createTestCharacter();
       char.equipment.armor = mediumArmor;
       char.classes.classes[0].classFeatures.push(nimbleFeature);
 
@@ -1132,7 +1132,7 @@ describe('ModifierPipelineService', () => {
       expect(result.combatStats.armorClass.dodge).toBe(baselineDodge);
     });
 
-    test('armor_type condition does not apply when character wears heavy armor', () => {
+    test('armor_type condition does not apply when character wears heavy armor', async () => {
       const heavyArmor = [
         {
           acBonus: 8,
@@ -1140,15 +1140,15 @@ describe('ModifierPipelineService', () => {
           equipped: true,
           type: 'heavy',
           name: 'Full Plate',
-        } as unknown as ReturnType<typeof createTestCharacter>['equipment']['armor'][0],
+        } as unknown as Awaited<ReturnType<typeof createTestCharacter>>['equipment']['armor'][0],
       ];
 
-      const baseline = createTestCharacter();
+      const baseline = await createTestCharacter();
       baseline.equipment.armor = heavyArmor;
       const baselineDodge =
         ModifierPipelineService.recalculate(baseline).combatStats.armorClass.dodge;
 
-      const char = createTestCharacter();
+      const char = await createTestCharacter();
       char.equipment.armor = heavyArmor;
       char.classes.classes[0].classFeatures.push(nimbleFeature);
 

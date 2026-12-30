@@ -119,7 +119,7 @@ describe('ConditionEvaluatorService', () => {
     });
 
     describe('unrecognised condition types', () => {
-      test('weapon_type condition does not throw and returns false', () => {
+      test('weapon_type condition does not throw and passes through (returns true)', () => {
         const char = createTestCharacter();
         const condition: EffectCondition = {
           type: 'weapon_type',
@@ -127,10 +127,10 @@ describe('ConditionEvaluatorService', () => {
           description: 'While using a longsword',
         };
         expect(() => ConditionEvaluatorService.evaluate(condition, char)).not.toThrow();
-        expect(ConditionEvaluatorService.evaluate(condition, char)).toBe(false);
+        expect(ConditionEvaluatorService.evaluate(condition, char)).toBe(true);
       });
 
-      test('weapon_group condition does not throw and returns false', () => {
+      test('weapon_group condition does not throw and passes through (returns true)', () => {
         const char = createTestCharacter();
         const condition: EffectCondition = {
           type: 'weapon_group',
@@ -138,10 +138,10 @@ describe('ConditionEvaluatorService', () => {
           description: 'While using a light blade',
         };
         expect(() => ConditionEvaluatorService.evaluate(condition, char)).not.toThrow();
-        expect(ConditionEvaluatorService.evaluate(condition, char)).toBe(false);
+        expect(ConditionEvaluatorService.evaluate(condition, char)).toBe(true);
       });
 
-      test('custom condition does not throw and returns false', () => {
+      test('custom condition does not throw and passes through (returns true)', () => {
         const char = createTestCharacter();
         const condition: EffectCondition = {
           type: 'custom',
@@ -149,7 +149,7 @@ describe('ConditionEvaluatorService', () => {
           description: 'Some custom condition',
         };
         expect(() => ConditionEvaluatorService.evaluate(condition, char)).not.toThrow();
-        expect(ConditionEvaluatorService.evaluate(condition, char)).toBe(false);
+        expect(ConditionEvaluatorService.evaluate(condition, char)).toBe(true);
       });
     });
   });
