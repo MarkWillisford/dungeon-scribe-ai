@@ -1551,7 +1551,7 @@ function CompanionStackingRow({ entry }: { entry: ClassEntry }) {
     { label: 'None — does not advance companions', value: '' },
     { label: 'All animal companions', value: 'all' },
     ...companionGrantingClasses.map((c) => ({
-      label: `${c.name}${c.archetypeName ? ` (${c.archetypeName})` : ''} companion`,
+      label: `${c.name}${(c.archetypes?.[0]?.name ?? c.archetypeName) ? ` (${c.archetypes?.[0]?.name ?? c.archetypeName})` : ''} companion`,
       value: c.id ?? c.name,
     })),
   ];
@@ -1646,8 +1646,9 @@ function CompanionSection({ entry }: CompanionSectionProps) {
       cancelled = true;
     };
   }, [grantedCompanions.length, supportsMultiple]);
-  const grantedByLabel = entry.archetypeName
-    ? `${entry.name} (${entry.archetypeName})`
+  const effectiveArchetypeName = entry.archetypes?.[0]?.name ?? entry.archetypeName;
+  const grantedByLabel = effectiveArchetypeName
+    ? `${entry.name} (${effectiveArchetypeName})`
     : entry.name;
 
   const handleAddCompanion = (ac: AnimalCompanionEntry) => {
