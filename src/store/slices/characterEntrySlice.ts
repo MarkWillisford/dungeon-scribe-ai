@@ -941,7 +941,10 @@ const characterEntrySlice = createSlice({
           }));
         for (const archetypeData of remainingArchetypeData) {
           const resolution = resolveArchetype(currentFeatures, archetypeData);
-          currentFeatures = resolution.features;
+          // Filter between passes so each archetype only sees features the character
+          // has actually unlocked, preventing above-level newFeatures from affecting
+          // subsequent archetype resolution.
+          currentFeatures = resolution.features.filter((f) => f.level <= cls.level);
         }
         const resolvedNames = new Set(currentFeatures.map((f) => f.name));
         cls.classFeatures = [
