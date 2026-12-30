@@ -1,5 +1,5 @@
 import type { Character } from '@/types';
-import { BonusType, type Bonus, type Effect } from '@/types/base';
+import { BonusType, type Bonus, type Effect, type VerificationStatus } from '@/types/base';
 import type { AbilityScores } from '@/types/abilities';
 import { Size, SaveProgression } from '@/types/base';
 import { FormulaService, type FormulaContext } from './FormulaService';
@@ -15,13 +15,22 @@ export interface ResolvedEffect {
   bonusType: BonusType;
   value: number;
   source: string;
+  verificationStatus?: VerificationStatus;
+  conditional: boolean;
 }
 
 // ---- Stat Breakdown (for UI tooltips) ----
 
 export interface StatBreakdown {
   base: number;
-  bonuses: { type: BonusType; value: number; source: string; stacked: boolean }[];
+  bonuses: {
+    type: BonusType;
+    value: number;
+    source: string;
+    stacked: boolean;
+    verificationStatus?: VerificationStatus;
+    conditional: boolean;
+  }[];
   total: number;
 }
 
@@ -131,7 +140,14 @@ export class ModifierPipelineService {
       if (bonusType === BonusType.DODGE || bonusType === BonusType.UNTYPED) {
         for (const e of effects) {
           total += e.value;
-          bonuses.push({ type: bonusType, value: e.value, source: e.source, stacked: true });
+          bonuses.push({
+            type: bonusType,
+            value: e.value,
+            source: e.source,
+            stacked: true,
+            verificationStatus: e.verificationStatus,
+            conditional: e.conditional,
+          });
         }
       } else {
         const best = effects.reduce((max, e) => (e.value > max.value ? e : max), effects[0]);
@@ -142,8 +158,32 @@ export class ModifierPipelineService {
             value: e.value,
             source: e.source,
             stacked: e === best,
+            verificationStatus: e.verificationStatus,
+            conditional: e.conditional,
           });
         }
+      }
+    }
+
+    // For specific save targets, include the player's manual adjustment so that
+    // getBreakdown().total matches the character's actual save total.
+    const saveManualMiscMap: Record<string, () => number> = {
+      'save.fortitude': () => character.combatStats.savingThrows.fortitude.manualMisc ?? 0,
+      'save.reflex': () => character.combatStats.savingThrows.reflex.manualMisc ?? 0,
+      'save.will': () => character.combatStats.savingThrows.will.manualMisc ?? 0,
+    };
+    const getManualMisc = saveManualMiscMap[target];
+    if (getManualMisc) {
+      const manualMisc = getManualMisc();
+      if (manualMisc !== 0) {
+        bonuses.push({
+          type: BonusType.UNTYPED,
+          value: manualMisc,
+          source: 'Manual',
+          stacked: true,
+          conditional: false,
+        });
+        total += manualMisc;
       }
     }
 
@@ -171,7 +211,11 @@ export class ModifierPipelineService {
     for (const cls of character.classes.classes) {
       for (const feature of cls.classFeatures) {
         for (const effect of feature.effects) {
-          effects.push(effect);
+          effects.push({
+            ...effect,
+            source: feature.name,
+            verificationStatus: effect.verificationStatus ?? feature.verificationStatus,
+          });
         }
       }
     }
@@ -203,7 +247,13 @@ export class ModifierPipelineService {
         const activation = effect.activation
           ? { ...effect.activation, active: charFeat.active }
           : undefined;
-        effects.push({ ...effect, target, source, activation });
+        effects.push({
+          ...effect,
+          target,
+          source,
+          activation,
+          verificationStatus: effect.verificationStatus ?? featDef.verificationStatus,
+        });
       }
     }
 
@@ -359,7 +409,13 @@ export class ModifierPipelineService {
             ? { ...effect.activation, active: !!grant.active }
             : undefined;
 
-          effects.push({ ...effect, target, source: item.name, activation });
+          effects.push({
+            ...effect,
+            target,
+            source: item.name,
+            activation,
+            verificationStatus: effect.verificationStatus ?? featDef.verificationStatus,
+          });
         }
       }
     }
@@ -405,11 +461,14 @@ export class ModifierPipelineService {
 
       try {
         const value = FormulaService.resolveValue(effect.value, context);
+        const conditional = effect.condition !== undefined && effect.condition.type !== 'always';
         resolved.push({
           target: effect.target,
           bonusType: (effect.bonusType as BonusType) ?? BonusType.UNTYPED,
           value,
           source: effect.source,
+          verificationStatus: effect.verificationStatus,
+          conditional,
         });
       } catch {
         // Skip effects with invalid formulas rather than crashing
@@ -523,6 +582,7 @@ export class ModifierPipelineService {
       saves.fortitude.ability +
       saves.fortitude.magic +
       saves.fortitude.misc +
+      (saves.fortitude.manualMisc ?? 0) +
       saves.fortitude.temporary;
 
     saves.reflex.base = c.classes.baseRefSave;
@@ -533,6 +593,7 @@ export class ModifierPipelineService {
       saves.reflex.ability +
       saves.reflex.magic +
       saves.reflex.misc +
+      (saves.reflex.manualMisc ?? 0) +
       saves.reflex.temporary;
 
     saves.will.base = c.classes.baseWillSave;
@@ -543,6 +604,7 @@ export class ModifierPipelineService {
       saves.will.ability +
       saves.will.magic +
       saves.will.misc +
+      (saves.will.manualMisc ?? 0) +
       saves.will.temporary;
   }
 

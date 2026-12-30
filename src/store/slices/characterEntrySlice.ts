@@ -780,6 +780,7 @@ const characterEntrySlice = createSlice({
         archetypeId?: string;
         archetypeName?: string;
         baseFeatures?: ClassFeatureData[];
+        outgoingArchetypeData?: ArchetypeData;
       }>,
     ) {
       const cls = state.character.classes.classes.find(
@@ -790,12 +791,20 @@ const characterEntrySlice = createSlice({
         cls.archetypeName = action.payload.archetypeName;
         // Clear the new archetypes array whenever the deprecated fields are cleared.
         if (!action.payload.archetypeId && !action.payload.archetypeName) {
-          const { baseFeatures } = action.payload;
+          const { baseFeatures, outgoingArchetypeData } = action.payload;
           if (baseFeatures && baseFeatures.length > 0) {
             // Restore base catalog features, keeping choice-granted/manual extras.
             const baseNames = new Set(baseFeatures.map((f) => f.name));
             const prevGrantedNames = new Set(
-              (cls.archetypes ?? []).flatMap((a) => a.grantedFeatures ?? []),
+              (cls.archetypes ?? []).flatMap(
+                (a) =>
+                  a.grantedFeatures ??
+                  // Legacy entry without grantedFeatures: use the catalog data to
+                  // identify what the outgoing archetype added so only those features
+                  // are removed, not the player's choice-granted or manual features.
+                  outgoingArchetypeData?.newFeatures.map((f) => f.name) ??
+                  [],
+              ),
             );
             const extraFeatures = cls.classFeatures.filter(
               (f) => !baseNames.has(f.name) && !prevGrantedNames.has(f.name),
@@ -834,9 +843,11 @@ const characterEntrySlice = createSlice({
         archetypeId: string;
         archetype: ArchetypeData;
         baseFeatures: ClassFeatureData[];
+        outgoingArchetypeData?: ArchetypeData;
       }>,
     ) {
-      const { classId, archetypeId, archetype, baseFeatures } = action.payload;
+      const { classId, archetypeId, archetype, baseFeatures, outgoingArchetypeData } =
+        action.payload;
       const cls = state.character.classes.classes.find((c) => (c.id ?? c.name) === classId);
       if (!cls) return;
       if (archetype.className.toLowerCase() !== cls.name.toLowerCase()) return;
@@ -868,7 +879,15 @@ const characterEntrySlice = createSlice({
         // Features not in the base catalog and not granted by the outgoing archetype are extras.
         const baseNames = new Set(baseFeatures.map((f) => f.name));
         const prevGrantedNames = new Set(
-          (cls.archetypes ?? []).flatMap((a) => a.grantedFeatures ?? []),
+          (cls.archetypes ?? []).flatMap(
+            (a) =>
+              a.grantedFeatures ??
+              // Legacy entry without grantedFeatures: use the catalog data to
+              // identify what the outgoing archetype added so only those features
+              // are removed, not the player's choice-granted or manual features.
+              outgoingArchetypeData?.newFeatures.map((f) => f.name) ??
+              [],
+          ),
         );
         const extraFeatures = cls.classFeatures.filter(
           (f) => !baseNames.has(f.name) && !prevGrantedNames.has(f.name),
@@ -1710,13 +1729,13 @@ const characterEntrySlice = createSlice({
           cs.armorClass.misc = value ?? 0;
           break;
         case 'saveFortMisc':
-          cs.savingThrows.fortitude.misc = value ?? 0;
+          cs.savingThrows.fortitude.manualMisc = value ?? 0;
           break;
         case 'saveRefMisc':
-          cs.savingThrows.reflex.misc = value ?? 0;
+          cs.savingThrows.reflex.manualMisc = value ?? 0;
           break;
         case 'saveWillMisc':
-          cs.savingThrows.will.misc = value ?? 0;
+          cs.savingThrows.will.manualMisc = value ?? 0;
           break;
         case 'meleeAttackMisc':
           cs.attackBonuses.miscMods.melee = [

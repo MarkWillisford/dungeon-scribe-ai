@@ -429,6 +429,11 @@ export class FirebaseCharacterService {
   private static deserializeFromFirestore(data: Record<string, unknown>): Character {
     const character = data as unknown as Character;
 
+    // Strip Firestore-internal fields that are not part of the Character schema.
+    // updatedAt is written by serverTimestamp() and returns as a Firestore Timestamp
+    // object, which is not serializable and not a Character field.
+    delete (character as unknown as Record<string, unknown>).updatedAt;
+
     // Convert timestamp fields back to Date — handles string (from JSON), Firestore Timestamp, and Date
     if (data.lastUpdated && typeof data.lastUpdated === 'string') {
       character.lastUpdated = new Date(data.lastUpdated);
@@ -470,6 +475,17 @@ export class FirebaseCharacterService {
         equippedSlots: {},
       };
       companion.equipment.equippedSlots ??= {};
+    }
+
+    // Schema migration: manualMisc split (issue #439)
+    // Legacy misc held the pipeline-computed stacked total; we cannot distinguish
+    // that from a user entry at migration time. Default manualMisc to 0 so the
+    // pipeline does not double-count the bonus it is about to recompute into misc.
+    for (const key of ['fortitude', 'reflex', 'will'] as const) {
+      const save = character.combatStats?.savingThrows?.[key];
+      if (save && save.manualMisc === undefined) {
+        save.manualMisc = 0;
+      }
     }
 
     return character;

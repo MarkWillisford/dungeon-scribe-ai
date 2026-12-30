@@ -1150,6 +1150,25 @@ describe('characterEntrySlice — classes', () => {
       });
     }
 
+    function makeLoreWardenArchetype() {
+      return {
+        name: 'Lore Warden',
+        className: 'Cavalier',
+        description: 'A scholar of tactics.',
+        replacedFeatures: [],
+        modifiedFeatures: [],
+        newFeatures: [
+          {
+            name: 'Lore Warden Feat',
+            level: 1,
+            description: 'Legacy archetype feature.',
+            effects: [],
+          },
+        ],
+        source: 'Advanced Player Guide',
+      };
+    }
+
     function makeDaringChampionArchetype() {
       return {
         name: 'Daring Champion',
@@ -1370,6 +1389,138 @@ describe('characterEntrySlice — classes', () => {
       expect(names).toContain('Tactician');
       expect(names).not.toContain('Panache');
       expect(names).not.toContain('Precise Strike');
+    });
+
+    it('removes legacy archetype features when switching to a new archetype', () => {
+      // Simulate a legacy-loaded character: archetypes entry has no grantedFeatures
+      // (as produced by coerceLegacyArchetypes). The old archetype's added feature
+      // must not survive, but choice-granted and manually added features must be kept.
+      const legacyClass = makeClass('cls-1', {
+        name: 'Cavalier',
+        level: 3,
+        archetypeId: 'cavalier-lore-warden',
+        archetypeName: 'Lore Warden',
+        archetypes: [
+          {
+            id: 'cavalier-lore-warden',
+            name: 'Lore Warden',
+            replacedFeatures: [],
+            modifiedFeatures: [],
+            // No grantedFeatures — legacy coercion path
+          },
+        ],
+        classFeatures: [
+          { name: 'Mount', level: 1, description: 'You have a mount.', effects: [] },
+          { name: 'Order', level: 1, description: 'You belong to an order.', effects: [] },
+          {
+            name: 'Tactician',
+            level: 1,
+            description: 'You can share teamwork feats.',
+            effects: [],
+          },
+          {
+            name: 'Lore Warden Feat',
+            level: 1,
+            description: 'Legacy archetype feature.',
+            effects: [],
+          },
+          {
+            name: 'Player Choice Feat',
+            level: 1,
+            description: 'Granted via a class choice.',
+            effects: [],
+          },
+          {
+            name: 'Manual Feature',
+            level: 2,
+            description: 'Added by hand.',
+            effects: [],
+          },
+        ],
+      });
+      let state = reducer(makeInitialState(), addClass(legacyClass));
+      state = reducer(
+        state,
+        addClassArchetype({
+          classId: 'cls-1',
+          archetypeId: 'cavalier-daring-champion',
+          archetype: makeDaringChampionArchetype(),
+          baseFeatures: makeBaseFeatures(),
+          outgoingArchetypeData: makeLoreWardenArchetype(),
+        }),
+      );
+      const names = state.character.classes.classes[0].classFeatures.map((f) => f.name);
+      expect(names).not.toContain('Lore Warden Feat');
+      expect(names).toContain('Panache');
+      expect(names).toContain('Precise Strike');
+      expect(names).toContain('Player Choice Feat');
+      expect(names).toContain('Manual Feature');
+    });
+
+    it('removes legacy archetype features when clearing to none', () => {
+      // Same legacy setup: archetypes entry has no grantedFeatures.
+      // Old archetype features must not survive the clear, but choice-granted
+      // and manually added features must be kept.
+      const legacyClass = makeClass('cls-1', {
+        name: 'Cavalier',
+        level: 3,
+        archetypeId: 'cavalier-lore-warden',
+        archetypeName: 'Lore Warden',
+        archetypes: [
+          {
+            id: 'cavalier-lore-warden',
+            name: 'Lore Warden',
+            replacedFeatures: [],
+            modifiedFeatures: [],
+          },
+        ],
+        classFeatures: [
+          { name: 'Mount', level: 1, description: 'You have a mount.', effects: [] },
+          { name: 'Order', level: 1, description: 'You belong to an order.', effects: [] },
+          {
+            name: 'Tactician',
+            level: 1,
+            description: 'You can share teamwork feats.',
+            effects: [],
+          },
+          {
+            name: 'Lore Warden Feat',
+            level: 1,
+            description: 'Legacy archetype feature.',
+            effects: [],
+          },
+          {
+            name: 'Player Choice Feat',
+            level: 1,
+            description: 'Granted via a class choice.',
+            effects: [],
+          },
+          {
+            name: 'Manual Feature',
+            level: 2,
+            description: 'Added by hand.',
+            effects: [],
+          },
+        ],
+      });
+      let state = reducer(makeInitialState(), addClass(legacyClass));
+      state = reducer(
+        state,
+        updateClassArchetype({
+          id: 'cls-1',
+          archetypeId: undefined,
+          archetypeName: undefined,
+          baseFeatures: makeBaseFeatures(),
+          outgoingArchetypeData: makeLoreWardenArchetype(),
+        }),
+      );
+      const names = state.character.classes.classes[0].classFeatures.map((f) => f.name);
+      expect(names).not.toContain('Lore Warden Feat');
+      expect(names).toContain('Tactician');
+      expect(names).toContain('Mount');
+      expect(names).toContain('Order');
+      expect(names).toContain('Player Choice Feat');
+      expect(names).toContain('Manual Feature');
     });
   });
 
@@ -2156,7 +2307,8 @@ describe('characterEntrySlice — combat', () => {
         makeInitialState(),
         setCombatField({ field: 'saveFortMisc', value: 2 }),
       );
-      expect(state.character.combatStats.savingThrows.fortitude.misc).toBe(2);
+      expect(state.character.combatStats.savingThrows.fortitude.manualMisc).toBe(2);
+      expect(state.character.combatStats.savingThrows.fortitude.misc).toBe(0);
     });
 
     it('can set speedLand', () => {

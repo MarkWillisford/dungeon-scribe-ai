@@ -1276,6 +1276,10 @@ export function ClassEntryCard({ entry, dragHandle }: ClassEntryCardProps) {
         className={entry.name}
         disabledItems={disabledArchetypeItems}
         onSelect={({ archetypeId, archetypeName, archetypeData }) => {
+          const outgoingName = entry.archetypes?.[0]?.name;
+          const outgoingArchetypeData = outgoingName
+            ? loadedArchetypes.find((a) => a.name === outgoingName)
+            : undefined;
           if (archetypeData && archetypeId) {
             const baseFeatures = classData?.classFeatures ?? [];
             dispatch(
@@ -1284,6 +1288,7 @@ export function ClassEntryCard({ entry, dragHandle }: ClassEntryCardProps) {
                 archetypeId,
                 archetype: archetypeData,
                 baseFeatures,
+                outgoingArchetypeData,
               }),
             );
           } else {
@@ -1293,6 +1298,7 @@ export function ClassEntryCard({ entry, dragHandle }: ClassEntryCardProps) {
                 archetypeId: undefined,
                 archetypeName: undefined,
                 baseFeatures: classData?.classFeatures ?? [],
+                outgoingArchetypeData,
               }),
             );
           }
