@@ -1265,6 +1265,9 @@ export function ClassEntryCard({ entry, dragHandle }: ClassEntryCardProps) {
               const remainingArchetypeData = remaining
                 .map((a) => loadedArchetypes.find((la) => la.name === a.name))
                 .filter((a): a is ArchetypeData => a !== undefined);
+              // Block removal if any remaining archetype's full data is unavailable;
+              // the re-apply loop would silently skip it and corrupt classFeatures.
+              if (remainingArchetypeData.length !== remaining.length) return;
               dispatch(
                 removeClassArchetype({
                   classId: entry.id ?? entry.name,
