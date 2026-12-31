@@ -1,5 +1,7 @@
 import { ConditionEvaluatorService } from '@services/ConditionEvaluatorService';
 import { CharacterService } from '@services/CharacterService';
+import { GameDataService } from '@services/GameDataService';
+import { StaticGameDataConnector } from '@services/StaticGameDataConnector';
 import { Size, Alignment } from '@/types/base';
 import type { EffectCondition } from '@/types/base';
 import type { Character } from '@/types';
@@ -17,7 +19,7 @@ const mockRace: Race = {
   bonusLanguages: ['Any'],
 };
 
-function createTestCharacter(): Character {
+async function createTestCharacter(): Promise<Character> {
   return CharacterService.createDefaultCharacter({
     name: 'Test',
     race: mockRace,
@@ -48,15 +50,19 @@ function withNoArmor(char: Character): Character {
   return c;
 }
 
+beforeAll(() => {
+  GameDataService.setConnector(new StaticGameDataConnector());
+});
+
 describe('ConditionEvaluatorService', () => {
   describe('evaluate', () => {
-    test('undefined condition always evaluates to true', () => {
-      const char = createTestCharacter();
+    test('undefined condition always evaluates to true', async () => {
+      const char = await createTestCharacter();
       expect(ConditionEvaluatorService.evaluate(undefined, char)).toBe(true);
     });
 
-    test('always condition evaluates to true', () => {
-      const char = createTestCharacter();
+    test('always condition evaluates to true', async () => {
+      const char = await createTestCharacter();
       const condition: EffectCondition = {
         type: 'always',
         params: {},
@@ -72,28 +78,28 @@ describe('ConditionEvaluatorService', () => {
         description: 'While wearing light or no armor',
       };
 
-      test('applies when unarmored (no equipped armor)', () => {
-        const char = withNoArmor(createTestCharacter());
+      test('applies when unarmored (no equipped armor)', async () => {
+        const char = withNoArmor(await createTestCharacter());
         expect(ConditionEvaluatorService.evaluate(lightOnlyCondition, char)).toBe(true);
       });
 
-      test('applies when wearing light armor', () => {
-        const char = withEquippedArmor(createTestCharacter(), 'light');
+      test('applies when wearing light armor', async () => {
+        const char = withEquippedArmor(await createTestCharacter(), 'light');
         expect(ConditionEvaluatorService.evaluate(lightOnlyCondition, char)).toBe(true);
       });
 
-      test('does not apply when wearing medium armor', () => {
-        const char = withEquippedArmor(createTestCharacter(), 'medium');
+      test('does not apply when wearing medium armor', async () => {
+        const char = withEquippedArmor(await createTestCharacter(), 'medium');
         expect(ConditionEvaluatorService.evaluate(lightOnlyCondition, char)).toBe(false);
       });
 
-      test('does not apply when wearing heavy armor', () => {
-        const char = withEquippedArmor(createTestCharacter(), 'heavy');
+      test('does not apply when wearing heavy armor', async () => {
+        const char = withEquippedArmor(await createTestCharacter(), 'heavy');
         expect(ConditionEvaluatorService.evaluate(lightOnlyCondition, char)).toBe(false);
       });
 
-      test('unequipped armor is ignored', () => {
-        const char = createTestCharacter();
+      test('unequipped armor is ignored', async () => {
+        const char = await createTestCharacter();
         const c = JSON.parse(JSON.stringify(char)) as Character;
         c.equipment.armor = [
           {
@@ -107,8 +113,8 @@ describe('ConditionEvaluatorService', () => {
         expect(ConditionEvaluatorService.evaluate(lightOnlyCondition, c)).toBe(true);
       });
 
-      test('unrecognised maxArmor value rejects the condition', () => {
-        const char = withEquippedArmor(createTestCharacter(), 'light');
+      test('unrecognised maxArmor value rejects the condition', async () => {
+        const char = withEquippedArmor(await createTestCharacter(), 'light');
         const condition: EffectCondition = {
           type: 'armor_type',
           params: { maxArmor: 'ligth' },
@@ -119,8 +125,8 @@ describe('ConditionEvaluatorService', () => {
     });
 
     describe('unrecognised condition types', () => {
-      test('weapon_type condition does not throw and passes through (returns true)', () => {
-        const char = createTestCharacter();
+      test('weapon_type condition does not throw and passes through (returns true)', async () => {
+        const char = await createTestCharacter();
         const condition: EffectCondition = {
           type: 'weapon_type',
           params: { weaponType: 'longsword' },
@@ -130,8 +136,8 @@ describe('ConditionEvaluatorService', () => {
         expect(ConditionEvaluatorService.evaluate(condition, char)).toBe(true);
       });
 
-      test('weapon_group condition does not throw and passes through (returns true)', () => {
-        const char = createTestCharacter();
+      test('weapon_group condition does not throw and passes through (returns true)', async () => {
+        const char = await createTestCharacter();
         const condition: EffectCondition = {
           type: 'weapon_group',
           params: { group: 'blades_light' },
@@ -141,8 +147,8 @@ describe('ConditionEvaluatorService', () => {
         expect(ConditionEvaluatorService.evaluate(condition, char)).toBe(true);
       });
 
-      test('custom condition does not throw and passes through (returns true)', () => {
-        const char = createTestCharacter();
+      test('custom condition does not throw and passes through (returns true)', async () => {
+        const char = await createTestCharacter();
         const condition: EffectCondition = {
           type: 'custom',
           params: {},
