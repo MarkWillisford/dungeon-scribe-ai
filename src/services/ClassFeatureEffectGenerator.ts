@@ -159,7 +159,11 @@ export class ClassFeatureEffectGenerator {
     // reliably from prose alone. Falling back to flat values for all bonuses in
     // multi-bonus features is safer — the needs_review flag ensures review.
     const scaling = bonuses.length === 1 ? this.extractLevelScaling(description) : null;
-    const condition = this.extractCondition(description);
+    // Apply the same conservative rule to conditions: when multiple bonuses are
+    // present, a single condition phrase likely restricts only one of them. We
+    // cannot reliably determine which one from prose alone, so we attach no
+    // condition and let the reviewer do so when they confirm the effect.
+    const condition = bonuses.length === 1 ? this.extractCondition(description) : null;
 
     const effects: Effect[] = [];
 
@@ -200,6 +204,28 @@ export class ClassFeatureEffectGenerator {
    * The target string is cleaned of trailing condition phrases before returning.
    */
   private static extractBonuses(description: string): ExtractedBonus[] {
+    const results: ExtractedBonus[] = [];
+
+    // Pre-pass: detect "+N [type] bonus to attack and damage rolls" combined targets.
+    // The main regex stops at the bare "and" in "attack and damage", capturing only
+    // "attack" (which mapTarget cannot resolve), dropping the bonus entirely. We
+    // handle this form explicitly and track its start indices so the main pass skips it.
+    const combinedPattern =
+      /\+(\d+)\s+(?:(\w+)(?:\s+\w+)?\s+)?bonus\s+(?:to|on)\s+attack\s+and\s+damage\s+rolls?/gi;
+    const combinedIndices = new Set<number>();
+    let cm: RegExpExecArray | null;
+    while ((cm = combinedPattern.exec(description)) !== null) {
+      combinedIndices.add(cm.index);
+      const baseValue = parseInt(cm[1], 10);
+      const typeWord = cm[2]?.toLowerCase();
+      const bonusType = typeWord
+        ? (BONUS_TYPE_KEYWORDS[typeWord] ?? BonusType.UNTYPED)
+        : BonusType.UNTYPED;
+      results.push({ baseValue, bonusType, rawTarget: 'attack rolls' });
+      results.push({ baseValue, bonusType, rawTarget: 'damage rolls' });
+    }
+
+    // Main pass: match all other "+N [type] bonus to/on <target>" patterns.
     // Group 1: numeric value
     // Group 2: optional bonus-type keyword (e.g. "dodge", "morale", "natural")
     // Group 3: target phrase (stops before condition prepositions, punctuation, or end)
@@ -209,10 +235,11 @@ export class ClassFeatureEffectGenerator {
     const pattern =
       /\+(\d+)\s+(?:(\w+)(?:\s+\w+)?\s+)?bonus\s+(?:to|on)\s+([\w\s\(\)]+?)(?=\s+(?:while|when|against|if|during|made|\bin\b|and\s+a|against\s+a|\band\b)|[.,;]|$)/gi;
 
-    const results: ExtractedBonus[] = [];
     let match: RegExpExecArray | null;
 
     while ((match = pattern.exec(description)) !== null) {
+      if (combinedIndices.has(match.index)) continue;
+
       const baseValue = parseInt(match[1], 10);
 
       // Group 2 may be undefined when no type keyword is present
@@ -267,23 +294,67 @@ export class ClassFeatureEffectGenerator {
 
   // ---- Level-scaling detection ----
 
+  // Map number words to digits so "every four levels" matches the numeric patterns.
+  private static normalizeNumberWords(text: string): string {
+    const words: Record<string, string> = {
+      one: '1',
+      two: '2',
+      three: '3',
+      four: '4',
+      five: '5',
+      six: '6',
+      seven: '7',
+      eight: '8',
+      nine: '9',
+      ten: '10',
+      eleven: '11',
+      twelve: '12',
+    };
+    return text.replace(
+      /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi,
+      (m) => words[m.toLowerCase()],
+    );
+  }
+
   /**
    * Detects patterns like:
    *   "increases by N for every K levels beyond Yth"
    *   "increases by N every K levels after Y"
    *   "increases by N at every K levels beyond Y"
+   *   "increases by N at Yth level and every K levels thereafter"
+   * Also handles:
+   *   - Optional "+" prefix on the increment (e.g. "increases by +1")
+   *   - Number words for the interval (e.g. "every four levels" → "every 4 levels")
+   *   - Ordinal suffixes on the threshold (e.g. "9th", "2nd" — \d+ stops at the suffix)
    */
   private static extractLevelScaling(description: string): LevelScaling | null {
-    const pattern =
-      /increases?\s+by\s+(\d+)\s+(?:for\s+every|every|at\s+every)\s+(\d+)\s+levels?\s+(?:beyond|after|beyond\s+the)\s+(\d+)/i;
-    const match = pattern.exec(description);
-    if (!match) return null;
+    const normalised = this.normalizeNumberWords(description);
 
-    return {
-      increment: parseInt(match[1], 10),
-      perLevels: parseInt(match[2], 10),
-      startLevel: parseInt(match[3], 10),
-    };
+    // Pattern A: "increases by [+]N [for] every K levels beyond/after Y[th]"
+    const patternA =
+      /increases?\s+by\s+\+?(\d+)\s+(?:for\s+every|every|at\s+every)\s+(\d+)\s+levels?\s+(?:beyond|after|beyond\s+the)\s+(\d+)/i;
+    const matchA = patternA.exec(normalised);
+    if (matchA) {
+      return {
+        increment: parseInt(matchA[1], 10),
+        perLevels: parseInt(matchA[2], 10),
+        startLevel: parseInt(matchA[3], 10),
+      };
+    }
+
+    // Pattern B: "increases by [+]N at Y[th] level and every K levels thereafter"
+    const patternB =
+      /increases?\s+by\s+\+?(\d+)\s+at\s+(\d+)(?:st|nd|rd|th)?\s+level\s+and\s+every\s+(\d+)\s+levels?\s+thereafter/i;
+    const matchB = patternB.exec(normalised);
+    if (matchB) {
+      return {
+        increment: parseInt(matchB[1], 10),
+        startLevel: parseInt(matchB[2], 10),
+        perLevels: parseInt(matchB[3], 10),
+      };
+    }
+
+    return null;
   }
 
   private static buildFormula(baseValue: number, scaling: LevelScaling, classVar: string): string {

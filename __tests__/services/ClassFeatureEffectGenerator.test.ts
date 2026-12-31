@@ -12,18 +12,21 @@
  */
 
 import { ClassFeatureEffectGenerator } from '@/services/ClassFeatureEffectGenerator';
-import { CAVALIER_ARCHETYPES } from '@/data/classes/archetypes/cavalierArchetypes';
 import { BonusType } from '@/types/base';
 import type { ClassFeatureData } from '@/data/classes/types';
 
 // ---- Helpers ----------------------------------------------------------------
 
 function nimbleFeature(): ClassFeatureData {
-  const daringChampion = CAVALIER_ARCHETYPES.find((a) => a.name === 'Daring Champion');
-  if (!daringChampion) throw new Error('Daring Champion archetype not found');
-  const feature = daringChampion.newFeatures.find((f) => f.name === 'Nimble');
-  if (!feature) throw new Error('Nimble feature not found in Daring Champion');
-  return feature;
+  // Inlined from the Daring Champion archetype — avoids importing seeding data arrays
+  // (CLAUDE.md prohibits non-seeding imports from src/data/).
+  return {
+    name: 'Nimble',
+    level: 9,
+    description:
+      'At 9th level, the daring champion gains a +1 dodge bonus to AC while wearing light armor or no armor. This bonus increases by 1 for every 4 levels beyond 9th.',
+    effects: [],
+  };
 }
 
 function flatFeature(description: string, name = 'Test Feature'): ClassFeatureData {
@@ -201,18 +204,15 @@ describe('Phase 1 — additional flat bonus patterns', () => {
 // ---- Phase 2: level-scaling formula cases -----------------------------------
 
 describe('Phase 2 — level-scaling formula', () => {
-  it('builds the formula for a bonus that increases every 4 levels beyond 2nd', () => {
+  it('builds the formula for a bonus that increases every 4 levels beyond 2nd (word-number interval)', () => {
     const feature = flatFeature(
       'Starting at 2nd level, a fighter gains a +1 bonus on Will saves against fear. This bonus increases by +1 for every four levels beyond 2nd.',
       'Bravery',
     );
-    // Note: "four" is a word, not a digit — the regex expects a digit. This case
-    // falls back to a flat value; the golden-file pin captures that behaviour.
+    // "four" is normalised to "4" before pattern matching, so the formula is generated.
     const effects = ClassFeatureEffectGenerator.generateEffects(feature, 'Fighter');
     expect(effects).toHaveLength(1);
-    // "four" is prose, not a digit — generator produces flat value
-    expect(typeof effects[0].value).toBe('number');
-    expect(effects[0].value).toBe(1);
+    expect(effects[0].value).toBe('1 + floor((fighterLevel - 2) / 4)');
   });
 
   it('builds the formula when the step is expressed as a digit', () => {
@@ -305,10 +305,16 @@ describe('multi-bonus features — scaling is not applied to any bonus', () => {
       'Dual Benefit',
     );
     const effects = ClassFeatureEffectGenerator.generateEffects(feature, 'Fighter');
-    expect(effects.length).toBeGreaterThanOrEqual(1);
-    for (const effect of effects) {
-      expect(typeof effect.value).toBe('number');
-    }
+    expect(effects).toHaveLength(2);
+    const willEffect = effects.find((e) => e.target === 'save.will');
+    const acEffect = effects.find((e) => e.target === 'ac.dodge');
+    expect(willEffect).toBeDefined();
+    expect(acEffect).toBeDefined();
+    expect(willEffect?.value).toBe(1);
+    expect(acEffect?.value).toBe(2);
+    // Neither bonus carries a condition (multi-bonus features skip condition extraction)
+    expect(willEffect?.condition).toBeUndefined();
+    expect(acEffect?.condition).toBeUndefined();
   });
 });
 
