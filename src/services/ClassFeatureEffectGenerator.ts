@@ -153,7 +153,12 @@ export class ClassFeatureEffectGenerator {
     const bonuses = this.extractBonuses(description);
     if (bonuses.length === 0) return [];
 
-    const scaling = this.extractLevelScaling(description);
+    // Only apply level-scaling when exactly one bonus is present. If multiple
+    // bonuses are described, a single scaling clause ("this bonus increases…")
+    // likely applies to only one of them, and we cannot determine which one
+    // reliably from prose alone. Falling back to flat values for all bonuses in
+    // multi-bonus features is safer — the needs_review flag ensures review.
+    const scaling = bonuses.length === 1 ? this.extractLevelScaling(description) : null;
     const condition = this.extractCondition(description);
 
     const effects: Effect[] = [];

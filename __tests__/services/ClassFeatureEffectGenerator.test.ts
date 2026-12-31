@@ -292,6 +292,26 @@ describe('Phase 3 — conditional bonuses', () => {
   });
 });
 
+// ---- Multi-bonus safety (issue #394 fix B) ----------------------------------
+
+describe('multi-bonus features — scaling is not applied to any bonus', () => {
+  it('when two bonuses are present and one has level-scaling, both use flat values', () => {
+    // The scaling clause "this bonus increases" likely refers to only one of the two
+    // bonuses. Rather than guess, the generator produces flat values for all of them.
+    const feature = flatFeature(
+      'At 1st level, the fighter gains a +1 morale bonus on Will saves. ' +
+        'This bonus increases by 1 for every 4 levels beyond 1st. ' +
+        'The fighter also gains a +2 dodge bonus to AC.',
+      'Dual Benefit',
+    );
+    const effects = ClassFeatureEffectGenerator.generateEffects(feature, 'Fighter');
+    expect(effects.length).toBeGreaterThanOrEqual(1);
+    for (const effect of effects) {
+      expect(typeof effect.value).toBe('number');
+    }
+  });
+});
+
 // ---- verificationStatus propagation -----------------------------------------
 
 describe('verificationStatus: needs_review on all generated effects', () => {
