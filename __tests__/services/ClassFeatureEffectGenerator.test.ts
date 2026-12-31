@@ -263,7 +263,7 @@ describe('Phase 3 — conditional bonuses', () => {
     });
   });
 
-  it('attaches an armor_type condition for "in light or no armor"', () => {
+  it('attaches an armor_type condition for "in light or no armor" with correct description', () => {
     const feature = flatFeature(
       'The warrior gains a +2 dodge bonus to AC in light or no armor.',
       'Nimble Defense',
@@ -274,6 +274,7 @@ describe('Phase 3 — conditional bonuses', () => {
     expect(effects[0].condition).toBeDefined();
     expect(effects[0].condition?.type).toBe('armor_type');
     expect(effects[0].condition?.params.maxArmor).toBe('light');
+    expect(effects[0].condition?.description).toBe('in light or no armor');
   });
 
   it('a level-scaling conditional has both formula and condition', () => {

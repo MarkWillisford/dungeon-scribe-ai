@@ -297,16 +297,25 @@ export class ClassFeatureEffectGenerator {
    * Returns null for Phase 1 / Phase 2 features that have no condition.
    */
   private static extractCondition(description: string): EffectCondition | null {
-    // Armor-type conditions
-    if (
-      /while\s+wearing\s+(?:light\s+armor\s+or\s+no\s+armor|no\s+armor\s+or\s+light\s+armor)|in\s+light\s+or\s+no\s+armor|while\s+in\s+light\s+armor\s+or\s+unarmored/i.test(
-        description,
-      )
-    ) {
+    // Armor-type conditions — test each phrase separately so the description field
+    // in the returned EffectCondition reflects the actual text that was matched.
+    const lightArmorMatch = description.match(
+      /while\s+wearing\s+(?:light\s+armor\s+or\s+no\s+armor|no\s+armor\s+or\s+light\s+armor)|while\s+in\s+light\s+armor\s+or\s+unarmored/i,
+    );
+    if (lightArmorMatch) {
       return {
         type: 'armor_type',
         params: { maxArmor: 'light' },
-        description: 'while wearing light armor or no armor',
+        description: lightArmorMatch[0].toLowerCase(),
+      };
+    }
+
+    const inLightArmorMatch = description.match(/in\s+light\s+or\s+no\s+armor/i);
+    if (inLightArmorMatch) {
+      return {
+        type: 'armor_type',
+        params: { maxArmor: 'light' },
+        description: inLightArmorMatch[0].toLowerCase(),
       };
     }
 
