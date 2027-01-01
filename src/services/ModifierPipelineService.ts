@@ -489,7 +489,10 @@ export class ModifierPipelineService {
         continue;
 
       // Skip effects whose condition is not satisfied for this character
-      if (!ConditionEvaluatorService.evaluate(effect.condition, character)) continue;
+      if (
+        !ConditionEvaluatorService.evaluate(effect.condition, { armor: character.equipment.armor })
+      )
+        continue;
 
       try {
         const value = FormulaService.resolveValue(effect.value, context);
