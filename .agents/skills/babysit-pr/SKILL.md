@@ -298,9 +298,9 @@ Body templates:
 - **Agree**: `Addressed in <commit-url>. <one-line what changed>.`
 - **Disagree**: `Leaving current behavior. <reasoning>.`
 - **Already fixed**: `Already handled by <commit-url-or-file:line>. <brief pointer>.`
-- **Defer**: Use one of these two forms based on whether a follow-up issue was created this run:
-  - Issue created: `Out of scope for this PR; this looks like follow-up work. Tracked in follow-up issue #${FOLLOWUP_ISSUE}.\n\n<!-- babysit-pr:followup v1 ds-ai@0.1.0 -->`
-  - No issue created: `Out of scope for this PR; this looks like follow-up work. No follow-up issue was created this run; this gap is currently unrecorded.\n\n<!-- babysit-pr:followup v1 ds-ai@0.1.0 -->`
+- **Defer**: Use one of these two forms, based on whether `FOLLOWUP_ISSUE` is non-empty (set by creation or found by idempotency/fallback lookup):
+  - `FOLLOWUP_ISSUE` is set: `Out of scope for this PR; this looks like follow-up work. Tracked in follow-up issue #${FOLLOWUP_ISSUE}.\n\n<!-- babysit-pr:followup v1 ds-ai@0.1.0 -->`
+  - `FOLLOWUP_ISSUE` is empty: `Out of scope for this PR; this looks like follow-up work. No follow-up issue was created this run; this gap is currently unrecorded.\n\n<!-- babysit-pr:followup v1 ds-ai@0.1.0 -->`
 
 The script appends the `addressed` sentinel.
 
@@ -314,7 +314,7 @@ The Sourcery summary body:
 
 - Groups verdicts under **Agree / Disagree / Already fixed / Deferred (out of scope)** headings.
 - Lists each deferred item with `<!-- babysit-pr:followup v1 ds-ai@0.1.0 -->` on its own line.
-- Includes the follow-up issue number if one was created this run, or states the gap is unrecorded if not.
+- Includes the follow-up issue number if `FOLLOWUP_ISSUE` is non-empty (created or found this run), or states the gap is unrecorded if `FOLLOWUP_ISSUE` is empty.
 - Includes the commit URL for fixes.
 - Includes every current fingerprint in a fenced block at the end (addressed and deferred).
 
@@ -335,7 +335,7 @@ Report:
 - CI checks fixed / still failing / skipped-with-diagnosis.
 - Review threads replied to, grouped by verdict.
 - Sourcery comments summarized (or skipped as already covered).
-- Any deferred items (count + link to the follow-up issue created in step 9a, or a note that no issue was created and the gaps are unrecorded).
+- Any deferred items (count + link to the follow-up issue if `FOLLOWUP_ISSUE` is non-empty, or a note that no issue was tracked and the gaps are unrecorded).
 - The stop condition for this pass (clean / progressing / stuck).
 
 When the report mentions deferrals, include the grep one-liner to enumerate them:
