@@ -424,10 +424,12 @@ async function processIssue(issue: GitHubIssue, baseBranch = 'main'): Promise<vo
   //
   // 'open'        — non-conflicting open PR: fetch remote tip, reset local to FETCH_HEAD.
   //                 No rebase; a rebase conflict here would otherwise silently discard
-  //                 commits pushed by babysit or the owner.
+  //                 commits pushed by babysit or the owner.  Fetch failure throws — we
+  //                 cannot satisfy "start from origin" without the remote tip.
   // 'conflicting' — CONFLICTING PR (re-queued by conflict-watcher): fetch remote tip,
-  //                 then rebase so the conflict can be resolved.  On rebase failure, abort
-  //                 and throw — never reset, because that discards the PR's commits.
+  //                 then rebase so the conflict can be resolved.  Fetch failure throws for
+  //                 the same reason.  Rebase failure aborts and throws — never reset, because
+  //                 that discards the PR's commits.
   // 'none'        — no open PR (first run, or pre-PR): rebase onto base. Rebase conflict
   //                 means the branch was stale, so resetting to base and starting fresh is safe.
   const rebaseTarget = baseBranch !== 'main' ? `origin/${baseBranch}` : 'main';
@@ -455,27 +457,19 @@ async function processIssue(issue: GitHubIssue, baseBranch = 'main'): Promise<vo
       // avoiding any ambiguity about whether the remote-tracking ref is current.
       // HEAD is already at the base ref (lines ~399-408); git branch -f does not
       // move HEAD, so no checkout is needed here.
-      try {
-        git(['fetch', 'origin', branch], { stdio: 'pipe' });
-        git(['branch', '-f', branch, 'FETCH_HEAD'], { stdio: 'pipe' });
-        console.log(`${branch} has an open PR — reset local branch to origin/${branch}.`);
-      } catch {
-        // Fetch failed (transient network issue or remote branch deleted).
-        // Keep prState as 'open' so the rebase-and-reset path below is skipped;
-        // createSandbox will start from the existing local branch state instead.
-        console.warn(`Fetch of ${branch} from origin failed — continuing from local branch state.`);
-      }
+      // Fetch failure propagates — we cannot satisfy "start from origin" without the
+      // remote tip; the run fails and the issue is re-queued.
+      git(['fetch', 'origin', branch], { stdio: 'pipe' });
+      git(['branch', '-f', branch, 'FETCH_HEAD'], { stdio: 'pipe' });
+      console.log(`${branch} has an open PR — reset local branch to origin/${branch}.`);
     } else if (prState === 'conflicting') {
       // CONFLICTING open PR (re-queued by the conflict-watcher for rebase resolution):
       // incorporate any remote commits first, then attempt the rebase so the conflict
-      // can be resolved.  If the rebase conflicts, abort and throw — do NOT reset the
-      // branch to base, because that would discard the PR's commits.
-      try {
-        git(['fetch', 'origin', branch], { stdio: 'pipe' });
-        git(['branch', '-f', branch, 'FETCH_HEAD'], { stdio: 'pipe' });
-      } catch {
-        console.warn(`Could not fetch remote tip for CONFLICTING ${branch} — rebasing from local state.`);
-      }
+      // can be resolved.  Fetch failure propagates for the same reason as the 'open' path.
+      // If the rebase conflicts, abort and throw — do NOT reset the branch to base,
+      // because that would discard the PR's commits.
+      git(['fetch', 'origin', branch], { stdio: 'pipe' });
+      git(['branch', '-f', branch, 'FETCH_HEAD'], { stdio: 'pipe' });
       try {
         git(['rebase', rebaseTarget, branch], { stdio: 'pipe' });
         if (baseBranch !== 'main') {
