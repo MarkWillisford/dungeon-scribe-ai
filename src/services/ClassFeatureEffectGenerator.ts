@@ -6,7 +6,9 @@ import { FormulaService } from './FormulaService';
 
 // Map normalised description target phrases to EffectTarget strings.
 // Keys must be lowercase and have trailing "checks"/"rolls"/"throws" stripped.
-const TARGET_MAP: Readonly<Record<string, string>> = {
+// INVARIANT: every value here must be handled by ModifierPipelineService (isPipelineTarget).
+// Remove entries for targets the pipeline does not yet apply rather than emit silent no-ops.
+export const TARGET_MAP: Readonly<Record<string, string>> = {
   // AC (resolved per bonus type in mapTarget)
   ac: 'ac',
   'armor class': 'ac',
@@ -19,15 +21,10 @@ const TARGET_MAP: Readonly<Record<string, string>> = {
   'reflex saving throws': 'save.reflex',
   'saving throws': 'save.all',
   'all saving throws': 'save.all',
-  // Attacks
+  // Attacks (melee, ranged, all — thrown has no pipeline handler yet)
   'attack rolls': 'attack.all',
   'melee attack rolls': 'attack.melee',
   'ranged attack rolls': 'attack.ranged',
-  'thrown attack rolls': 'attack.thrown',
-  // Damage
-  'damage rolls': 'damage.all',
-  'melee damage rolls': 'damage.melee',
-  'ranged damage rolls': 'damage.ranged',
   // Combat stats
   initiative: 'initiative',
   'initiative checks': 'initiative',
@@ -66,22 +63,17 @@ const TARGET_MAP: Readonly<Record<string, string>> = {
   survival: 'skill.survival',
   swim: 'skill.swim',
   'use magic device': 'skill.use_magic_device',
-  // Spells
-  'spell save dcs': 'spell.save_dc',
-  'caster level': 'spell.caster_level',
-  'concentration checks': 'spell.concentration',
 };
 
 // When the target is "AC", bonus type determines the sub-component.
-const AC_BONUS_TYPE_TO_TARGET: Readonly<Partial<Record<BonusType, EffectTarget>>> = {
+// Only include types that ModifierPipelineService actually reads — insight/sacred/profane
+// AC sub-slots have no pipeline handler yet and fall through to the general 'ac' (misc) bucket.
+export const AC_BONUS_TYPE_TO_TARGET: Readonly<Partial<Record<BonusType, EffectTarget>>> = {
   [BonusType.DODGE]: 'ac.dodge',
   [BonusType.DEFLECTION]: 'ac.deflection',
   [BonusType.NATURAL]: 'ac.natural',
   [BonusType.ARMOR]: 'ac.armor',
   [BonusType.SHIELD]: 'ac.shield',
-  [BonusType.INSIGHT]: 'ac.insight',
-  [BonusType.SACRED]: 'ac.sacred',
-  [BonusType.PROFANE]: 'ac.profane',
 };
 
 // Map bonus-type keywords in descriptions to BonusType enum values.
@@ -113,6 +105,7 @@ interface ExtractedBonus {
   baseValue: number;
   bonusType: BonusType;
   rawTarget: string;
+  afterText: string; // text immediately following the captured target (for restriction detection)
 }
 
 interface LevelScaling {
@@ -153,6 +146,16 @@ export class ClassFeatureEffectGenerator {
     const bonuses = this.extractBonuses(description);
     if (bonuses.length === 0) return [];
 
+    // Multi-bonus + unattributed scaling: emit nothing. When multiple bonuses
+    // appear in one description and a scaling clause is present, we cannot
+    // determine which bonus it applies to from prose alone. Emitting flat values
+    // for all bonuses would silently under-report at higher levels, which is
+    // exactly the class of error needs_review is meant to prevent — so we return
+    // nothing and leave attribution to the reviewer.
+    if (bonuses.length > 1 && this.extractLevelScaling(description) !== null) {
+      return [];
+    }
+
     // Only apply level-scaling when exactly one bonus is present. If multiple
     // bonuses are described, a single scaling clause ("this bonus increases…")
     // likely applies to only one of them, and we cannot determine which one
@@ -170,6 +173,11 @@ export class ClassFeatureEffectGenerator {
     for (const bonus of bonuses) {
       const target = this.mapTarget(bonus.rawTarget, bonus.bonusType);
       if (!target) continue;
+
+      // Drop bonuses whose restriction the condition extractor cannot parse.
+      // Emitting an unconditional effect when the rule restricts it would make
+      // the sheet wrong — return nothing instead (the no-bonus golden case).
+      if (this.hasUnrecognizedRestriction(bonus.afterText, description)) continue;
 
       const value = scaling
         ? this.buildFormula(bonus.baseValue, scaling, classVar)
@@ -221,8 +229,11 @@ export class ClassFeatureEffectGenerator {
       const bonusType = typeWord
         ? (BONUS_TYPE_KEYWORDS[typeWord] ?? BonusType.UNTYPED)
         : BonusType.UNTYPED;
-      results.push({ baseValue, bonusType, rawTarget: 'attack rolls' });
-      results.push({ baseValue, bonusType, rawTarget: 'damage rolls' });
+      // Combined patterns always produce two bonuses; restriction detection for
+      // combined-pattern descriptions is left to the per-bonus afterText check below,
+      // but since these always produce multiple bonuses the multi-bonus rules apply.
+      results.push({ baseValue, bonusType, rawTarget: 'attack rolls', afterText: '' });
+      results.push({ baseValue, bonusType, rawTarget: 'damage rolls', afterText: '' });
     }
 
     // Main pass: match all other "+N [type] bonus to/on <target>" patterns.
@@ -249,7 +260,11 @@ export class ClassFeatureEffectGenerator {
         : BonusType.UNTYPED;
 
       const rawTarget = match[3].trim().toLowerCase();
-      results.push({ baseValue, bonusType, rawTarget });
+      // Capture the text that immediately follows the target capture (the stop
+      // word and everything after it). Used by hasUnrecognizedRestriction to
+      // detect restriction phrases the condition extractor cannot parse.
+      const afterText = description.slice(match.index + match[0].length).trimStart();
+      results.push({ baseValue, bonusType, rawTarget, afterText });
     }
 
     return results;
@@ -364,6 +379,32 @@ export class ClassFeatureEffectGenerator {
       return `${baseValue} + ${floorExpr}`;
     }
     return `${baseValue} + ${floorExpr} * ${increment}`;
+  }
+
+  // ---- Restriction detection ----
+
+  /**
+   * Returns true when the text after a captured target indicates a restriction
+   * that extractCondition cannot parse. In that case the bonus must be dropped
+   * rather than emitted unconditionally — an incorrect unconditional effect is
+   * worse than no effect (it silently inflates the character sheet).
+   *
+   * @param afterText  The text immediately following the captured target in the
+   *                   description (the stop word and everything after it).
+   * @param description The full feature description, passed to extractCondition
+   *                   so that recognised conditions (armor-type phrases) are
+   *                   correctly allowed through.
+   */
+  private static hasUnrecognizedRestriction(afterText: string, description: string): boolean {
+    // "against X" always signals an unrecognized restriction (against fear, disease, etc.).
+    // extractCondition has no handler for "against" phrases.
+    if (/^against\b/i.test(afterText)) return true;
+    // "while / when / if / during" may signal a restriction. Only recognized
+    // when extractCondition can parse the full description into an EffectCondition.
+    if (/^(?:while|when|if|during)\b/i.test(afterText)) {
+      return this.extractCondition(description) === null;
+    }
+    return false;
   }
 
   // ---- Condition extraction ----

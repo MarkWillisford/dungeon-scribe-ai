@@ -11,7 +11,12 @@
  *   Phase 3 — conditional (EffectCondition carried on the Effect)
  */
 
-import { ClassFeatureEffectGenerator } from '@/services/ClassFeatureEffectGenerator';
+import {
+  ClassFeatureEffectGenerator,
+  TARGET_MAP,
+  AC_BONUS_TYPE_TO_TARGET,
+} from '@/services/ClassFeatureEffectGenerator';
+import { isPipelineTarget } from '@/services/ModifierPipelineService';
 import { BonusType } from '@/types/base';
 import type { ClassFeatureData } from '@/data/classes/types';
 
@@ -204,15 +209,26 @@ describe('Phase 1 — additional flat bonus patterns', () => {
 // ---- Phase 2: level-scaling formula cases -----------------------------------
 
 describe('Phase 2 — level-scaling formula', () => {
-  it('builds the formula for a bonus that increases every 4 levels beyond 2nd (word-number interval)', () => {
+  it('builds the formula for a clean bonus that increases every four levels (word-number interval)', () => {
     const feature = flatFeature(
-      'Starting at 2nd level, a fighter gains a +1 bonus on Will saves against fear. This bonus increases by +1 for every four levels beyond 2nd.',
-      'Bravery',
+      'Starting at 2nd level, the fighter gains a +1 bonus on Will saves. This bonus increases by +1 for every four levels beyond 2nd.',
+      'Bravery (clean)',
     );
     // "four" is normalised to "4" before pattern matching, so the formula is generated.
     const effects = ClassFeatureEffectGenerator.generateEffects(feature, 'Fighter');
     expect(effects).toHaveLength(1);
     expect(effects[0].value).toBe('1 + floor((fighterLevel - 2) / 4)');
+  });
+
+  it('yields nothing when the bonus has an unrecognised restriction ("against fear")', () => {
+    // The original Bravery description has "against fear" — an unrecognised restriction.
+    // Emitting an unconditional save.will effect would be incorrect; return nothing instead.
+    const feature = flatFeature(
+      'Starting at 2nd level, a fighter gains a +1 bonus on Will saves against fear. This bonus increases by +1 for every four levels beyond 2nd.',
+      'Bravery',
+    );
+    const effects = ClassFeatureEffectGenerator.generateEffects(feature, 'Fighter');
+    expect(effects).toHaveLength(0);
   });
 
   it('builds the formula when the step is expressed as a digit', () => {
@@ -294,15 +310,27 @@ describe('Phase 3 — conditional bonuses', () => {
 
 // ---- Multi-bonus safety (issue #394 fix B) ----------------------------------
 
-describe('multi-bonus features — scaling is not applied to any bonus', () => {
-  it('when two bonuses are present and one has level-scaling, both use flat values', () => {
+describe('multi-bonus features', () => {
+  it('when two bonuses are present and there is an unattributed scaling clause, yields nothing', () => {
     // The scaling clause "this bonus increases" likely refers to only one of the two
-    // bonuses. Rather than guess, the generator produces flat values for all of them.
+    // bonuses. Emitting flat values for all would silently under-report at higher
+    // levels — a guess that is worse than no proposal. Return nothing instead.
     const feature = flatFeature(
       'At 1st level, the fighter gains a +1 morale bonus on Will saves. ' +
         'This bonus increases by 1 for every 4 levels beyond 1st. ' +
         'The fighter also gains a +2 dodge bonus to AC.',
       'Dual Benefit',
+    );
+    const effects = ClassFeatureEffectGenerator.generateEffects(feature, 'Fighter');
+    expect(effects).toHaveLength(0);
+  });
+
+  it('when two bonuses are present with no scaling clause, both are emitted flat and unconditional', () => {
+    // Without a scaling clause there is nothing ambiguous to attribute; both bonuses
+    // are emitted at their flat base values so the reviewer sees them immediately.
+    const feature = flatFeature(
+      'The fighter gains a +1 morale bonus on Will saves and a +2 dodge bonus to AC.',
+      'Two Benefits',
     );
     const effects = ClassFeatureEffectGenerator.generateEffects(feature, 'Fighter');
     expect(effects).toHaveLength(2);
@@ -312,9 +340,21 @@ describe('multi-bonus features — scaling is not applied to any bonus', () => {
     expect(acEffect).toBeDefined();
     expect(willEffect?.value).toBe(1);
     expect(acEffect?.value).toBe(2);
-    // Neither bonus carries a condition (multi-bonus features skip condition extraction)
     expect(willEffect?.condition).toBeUndefined();
     expect(acEffect?.condition).toBeUndefined();
+  });
+
+  it('drops a bonus with an unrecognised restriction ("against fear") even in a multi-bonus feature', () => {
+    // The "+1 on saves against fear" bonus has an unrecognised restriction; the
+    // "+2 dodge to AC" bonus has no restriction and is emitted normally.
+    const feature = flatFeature(
+      'The fighter gains a +1 morale bonus on Will saves against fear and a +2 dodge bonus to AC.',
+      'Selective Benefit',
+    );
+    const effects = ClassFeatureEffectGenerator.generateEffects(feature, 'Fighter');
+    expect(effects).toHaveLength(1);
+    expect(effects[0].target).toBe('ac.dodge');
+    expect(effects[0].value).toBe(2);
   });
 });
 
@@ -338,6 +378,46 @@ describe('verificationStatus: needs_review on all generated effects', () => {
       const effects = ClassFeatureEffectGenerator.generateEffects(feature, className);
       for (const effect of effects) {
         expect(effect.verificationStatus).toBe('needs_review');
+      }
+    }
+  });
+});
+
+// ---- Unrecognised restriction guard (issue #394 must-fix 452.2) -------------
+
+describe('unrecognised restriction guard', () => {
+  it('yields nothing for a single bonus followed by "against fear"', () => {
+    const feature = flatFeature(
+      'The fighter gains a +2 morale bonus on Will saves against fear.',
+      'Bravery (restricted)',
+    );
+    const effects = ClassFeatureEffectGenerator.generateEffects(feature, 'Fighter');
+    expect(effects).toHaveLength(0);
+  });
+
+  it('yields nothing for a single bonus followed by "against enchantments"', () => {
+    const feature = flatFeature(
+      'The character gains a +4 bonus on saving throws against enchantments.',
+      'Hardy Mind',
+    );
+    const effects = ClassFeatureEffectGenerator.generateEffects(feature, 'Rogue');
+    expect(effects).toHaveLength(0);
+  });
+});
+
+// ---- TARGET_MAP / pipeline synchronisation (issue #394 must-fix 452.3) -----
+
+describe('TARGET_MAP and AC_BONUS_TYPE_TO_TARGET are in sync with the pipeline', () => {
+  it('every TARGET_MAP value is applied by ModifierPipelineService', () => {
+    for (const [phrase, target] of Object.entries(TARGET_MAP)) {
+      expect(isPipelineTarget(target)).toBe(true);
+    }
+  });
+
+  it('every AC_BONUS_TYPE_TO_TARGET value is applied by ModifierPipelineService', () => {
+    for (const [bonusType, target] of Object.entries(AC_BONUS_TYPE_TO_TARGET)) {
+      if (target) {
+        expect(isPipelineTarget(target)).toBe(true);
       }
     }
   });
