@@ -14,7 +14,7 @@ import { useRouter } from 'expo-router';
 import { useTheme } from '@/hooks/useTheme';
 import { OrnateTab } from '@/components/ui/OrnateTab';
 import { CharacterEntryHeader } from './CharacterEntryHeader';
-import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { useAppDispatch, useAppSelector, useAppStore } from '@/store/hooks';
 import {
   setActiveTab,
   setValidationWarnings,
@@ -136,6 +136,7 @@ function useTabStatus(): Record<EntryTabKey, TabStatus> {
 export function CharacterEntryScreen() {
   const { colors, fantasy } = useTheme();
   const dispatch = useAppDispatch();
+  const store = useAppStore();
   const router = useRouter();
   const activeTab = useAppSelector((state) => state.characterEntry.activeTab);
   const character = useAppSelector((state) => state.characterEntry.character);
@@ -194,7 +195,13 @@ export function CharacterEntryScreen() {
           type: 'success',
         }),
       );
-      navigateAway();
+      // Read the post-save dirty state from the store directly. When a mid-flight
+      // edit arrived while the save was in flight, markSaved leaves isDirty true
+      // because those edits are not yet in Firestore. Stay on the screen so the
+      // user can see the Save* indicator and save again. (#457)
+      if (!store.getState().characterEntry.isDirty) {
+        navigateAway();
+      }
     } catch (err) {
       // The thunk stores this on state.characterEntry.saveError, which nothing
       // renders — so without this the user sees a Save button that appears to
@@ -209,7 +216,7 @@ export function CharacterEntryScreen() {
         }),
       );
     }
-  }, [dispatch, navigateAway, character.info.name, mode]);
+  }, [dispatch, navigateAway, character.info.name, mode, store]);
 
   const handleBack = useCallback(() => {
     if (!isDirty) {

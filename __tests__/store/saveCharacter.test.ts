@@ -31,6 +31,8 @@ function makeState(overrides: {
       originalCharacterId,
       isSaving: false,
       saveError: null,
+      dirtyGeneration: 0,
+      sessionId: 0,
     },
     auth: { user: uid ? { uid } : null },
   } as unknown as RootState;
@@ -211,7 +213,11 @@ describe('saveCharacter thunk', () => {
       // is the shape of bug #355 reappearing.
       const bound = calls.filter((c) => c.type === markSaved.type);
       expect(bound).toHaveLength(1);
-      expect(bound[0].payload).toEqual({ characterId: 'firestore-doc-1' });
+      expect(bound[0].payload).toEqual({
+        characterId: 'firestore-doc-1',
+        savedAtGeneration: 0,
+        savedSessionId: 0,
+      });
     });
 
     it('dispatches markSaved with the existing ID after an update, so both paths settle alike', async () => {
@@ -222,7 +228,11 @@ describe('saveCharacter thunk', () => {
       const calls = dispatch.mock.calls.map((c: [{ type: string; payload: unknown }]) => c[0]);
       const bound = calls.filter((c) => c.type === markSaved.type);
       expect(bound).toHaveLength(1);
-      expect(bound[0].payload).toEqual({ characterId: 'existing-id' });
+      expect(bound[0].payload).toEqual({
+        characterId: 'existing-id',
+        savedAtGeneration: 0,
+        savedSessionId: 0,
+      });
     });
 
     it('does not dispatch markSaved when a save fails', async () => {
@@ -341,6 +351,81 @@ describe('saveCharacter thunk', () => {
       expect(entryState.isDirty).toBe(true);
       expect(entryState.saveError).toBe('Network error');
       expect(entryState.originalCharacterId).toBeNull();
+    });
+
+    // Regression for #457 — a change made while a save is in flight must not
+    // be silently lost when markSaved fires.
+    it('leaves the session dirty when a change is made while the save is in flight', async () => {
+      let resolveCreate!: (value: Character) => void;
+      mockCreate.mockReturnValueOnce(
+        new Promise<Character>((res) => {
+          resolveCreate = res;
+        }),
+      );
+
+      let entryState = characterEntryReducer(undefined, { type: '@@INIT' });
+      entryState = characterEntryReducer(entryState, setName('Kah-Mei'));
+
+      const dispatch = jest.fn();
+      dispatch.mockImplementation((action: { type: string }) => {
+        entryState = characterEntryReducer(entryState, action as never);
+        return action;
+      });
+      const getState = () =>
+        ({
+          characterEntry: entryState,
+          auth: { user: { uid: 'user-123' } },
+        }) as unknown as RootState;
+
+      // Start the save (it's now in flight, blocked on resolveCreate).
+      const savePromise = saveCharacter()(dispatch, getState, undefined);
+
+      // A second edit arrives while the save is still in flight.
+      entryState = characterEntryReducer(entryState, setName('Kah-Mei Revised'));
+      expect(entryState.isDirty).toBe(true);
+
+      // Now the save resolves.
+      resolveCreate(SAVED_WITH_ID);
+      await savePromise;
+
+      // The second edit is not in the saved document — session must stay dirty.
+      expect(entryState.isDirty).toBe(true);
+      expect(entryState.originalCharacterId).toBe('firestore-doc-1');
+      expect(entryState.mode).toBe('edit');
+    });
+
+    // Regression for #457 (test coverage gap): verifies the thunk captures the
+    // actual dirty generation rather than a hardcoded constant. A thunk that
+    // always dispatched savedAtGeneration: 0 would pass the in-flight test above
+    // (both edits keep generation > 0) but fail this one.
+    it('captures the actual dirty generation at save-start, not a constant', async () => {
+      mockCreate.mockResolvedValueOnce(SAVED_WITH_ID);
+
+      let entryState = characterEntryReducer(undefined, { type: '@@INIT' });
+      // Two edits so dirtyGeneration is 2, not 0 or 1.
+      entryState = characterEntryReducer(entryState, setName('Kah-Mei'));
+      entryState = characterEntryReducer(entryState, setName('Kah-Mei Two'));
+      expect(entryState.dirtyGeneration).toBe(2);
+
+      const dispatch = jest.fn();
+      dispatch.mockImplementation((action: { type: string }) => {
+        entryState = characterEntryReducer(entryState, action as never);
+        return action;
+      });
+      const getState = () =>
+        ({
+          characterEntry: entryState,
+          auth: { user: { uid: 'user-123' } },
+        }) as unknown as RootState;
+
+      await saveCharacter()(dispatch, getState, undefined);
+
+      const calls = dispatch.mock.calls.map((c: [{ type: string; payload: unknown }]) => c[0]);
+      const saved = calls.find((c) => c.type === markSaved.type);
+      // The thunk must snapshot the real generation (2), not a hardcoded 0.
+      expect(saved?.payload).toMatchObject({ savedAtGeneration: 2, savedSessionId: 0 });
+      // No mid-flight edits — the session must be clean after the save.
+      expect(entryState.isDirty).toBe(false);
     });
   });
 
