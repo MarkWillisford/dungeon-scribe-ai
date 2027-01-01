@@ -35,9 +35,16 @@ export class ConditionEvaluatorService {
   private static evaluateArmorType(condition: EffectCondition, character: Character): boolean {
     const maxArmor = condition.params.maxArmor as string | undefined;
 
+    // Reject unknown maxArmor values before the unarmored short-circuit so that
+    // a malformed condition does not silently pass on an unarmored character.
+    const knownValues = ['light', 'medium', 'heavy'];
+    if (maxArmor !== undefined && !knownValues.includes(maxArmor)) {
+      return false;
+    }
+
     const equippedArmor = character.equipment.armor.filter((a) => a.equipped);
     if (equippedArmor.length === 0) {
-      // Unarmored — always satisfies any armor_type condition
+      // Unarmored satisfies light/medium/heavy/undefined armor_type conditions
       return true;
     }
 

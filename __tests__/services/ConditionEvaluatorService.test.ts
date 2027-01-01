@@ -122,6 +122,18 @@ describe('ConditionEvaluatorService', () => {
         };
         expect(ConditionEvaluatorService.evaluate(condition, char)).toBe(false);
       });
+
+      test('unrecognised maxArmor value rejects the condition even when unarmored', async () => {
+        // Guards against a malformed condition silently passing on an unarmored character
+        // before maxArmor validation runs.
+        const char = withNoArmor(await createTestCharacter());
+        const condition: EffectCondition = {
+          type: 'armor_type',
+          params: { maxArmor: 'ligth' },
+          description: 'Typo in maxArmor',
+        };
+        expect(ConditionEvaluatorService.evaluate(condition, char)).toBe(false);
+      });
     });
 
     describe('unrecognised condition types', () => {

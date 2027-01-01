@@ -15,6 +15,41 @@ import { ResourcePoolService } from './ResourcePoolService';
 import { HitDiceService } from './HitDiceService';
 import { ConditionEvaluatorService } from './ConditionEvaluatorService';
 
+// ---- Pipeline target registry ----
+
+// Exhaustive set of targets the pipeline reads via this.get(stacked, target).
+// ClassFeatureEffectGenerator uses this to gate TARGET_MAP so the two cannot drift.
+// Skill targets are handled via the skill.${key} pattern (not enumerable here).
+const PIPELINE_APPLIED_TARGETS = new Set([
+  'save.fortitude',
+  'save.reflex',
+  'save.will',
+  'save.all',
+  'ac.armor',
+  'ac.shield',
+  'ac.natural',
+  'ac.deflection',
+  'ac.dodge',
+  'ac',
+  'initiative',
+  'attack.melee',
+  'attack.ranged',
+  'attack.all',
+  'cmb',
+  'cmd',
+  'hp',
+  'hp.per_level',
+  'speed.base',
+]);
+
+/** Returns true when target is consumed by ModifierPipelineService.recalculate(). */
+export function isPipelineTarget(target: string): boolean {
+  if (PIPELINE_APPLIED_TARGETS.has(target)) return true;
+  if (target.startsWith('skill.')) return true;
+  if (target.startsWith('ability.')) return true;
+  return false;
+}
+
 // ---- Resolved Effect (after formula evaluation) ----
 
 export interface ResolvedEffect {
