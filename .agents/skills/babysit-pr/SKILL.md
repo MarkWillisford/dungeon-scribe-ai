@@ -241,7 +241,7 @@ FOLLOWUP_ISSUE=$(gh issue list \
   --label "sourcery-deferred" \
   --state open \
   --json number,title \
-  --jq ".[] | select(.title | test(\"PR #${PR_NUMBER}\")) | .number" \
+  --jq ".[] | select(.title | test(\"PR #${PR_NUMBER}$\")) | .number" \
   | head -1)
 ```
 
@@ -270,7 +270,7 @@ if [ -z "$FOLLOWUP_ISSUE" ]; then
     --label "sourcery-deferred" \
     --state open \
     --json number,title \
-    --jq ".[] | select(.title | test(\"PR #${PR_NUMBER}\")) | .number" \
+    --jq ".[] | select(.title | test(\"PR #${PR_NUMBER}$\")) | .number" \
     | head -1)
 fi
 ```
