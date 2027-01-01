@@ -32,40 +32,42 @@ let mockIsSaving = false;
 let mockMode: 'new' | 'edit' = 'new';
 let mockFlawsEnabled = false;
 
+const mockGetState = () => ({
+  characterEntry: {
+    character: {
+      info: { name: mockCharacterName, notes: mockNotes },
+      abilityScores: { str: { base: mockStrBase } },
+      classes: { classes: mockClasses },
+      combatStats: { hitPoints: { current: mockCurrentHP } },
+      traits: { traits: mockTraits },
+      flaws: { flaws: [] },
+      feats: { feats: mockFeats },
+      spellcasting: { pools: mockSpellPools },
+      editorEquipment: mockEditorEquipment,
+    },
+    activeTab: mockActiveTab,
+    validationWarnings: mockWarnings,
+    lastValidatedAt: mockLastValidatedAt,
+    isDirty: mockIsDirty,
+    isSaving: mockIsSaving,
+    mode: mockMode,
+  },
+  ruleset: {
+    activeRuleset: mockFlawsEnabled
+      ? {
+          optionalRules: { flaws: true },
+          validationSettings: { maxFlaws: 2 },
+          allowedSources: [],
+        }
+      : null,
+  },
+  gameData: { classes: {}, classChoiceDefinitions: {} },
+});
+
 jest.mock('@/store/hooks', () => ({
   useAppDispatch: () => mockDispatch,
-  useAppSelector: (selector: (s: unknown) => unknown) =>
-    selector({
-      characterEntry: {
-        character: {
-          info: { name: mockCharacterName, notes: mockNotes },
-          abilityScores: { str: { base: mockStrBase } },
-          classes: { classes: mockClasses },
-          combatStats: { hitPoints: { current: mockCurrentHP } },
-          traits: { traits: mockTraits },
-          flaws: { flaws: [] },
-          feats: { feats: mockFeats },
-          spellcasting: { pools: mockSpellPools },
-          editorEquipment: mockEditorEquipment,
-        },
-        activeTab: mockActiveTab,
-        validationWarnings: mockWarnings,
-        lastValidatedAt: mockLastValidatedAt,
-        isDirty: mockIsDirty,
-        isSaving: mockIsSaving,
-        mode: mockMode,
-      },
-      ruleset: {
-        activeRuleset: mockFlawsEnabled
-          ? {
-              optionalRules: { flaws: true },
-              validationSettings: { maxFlaws: 2 },
-              allowedSources: [],
-            }
-          : null,
-      },
-      gameData: { classes: {}, classChoiceDefinitions: {} },
-    }),
+  useAppSelector: (selector: (s: unknown) => unknown) => selector(mockGetState()),
+  useAppStore: () => ({ getState: mockGetState }),
 }));
 
 jest.mock('@/hooks/useTheme', () => ({

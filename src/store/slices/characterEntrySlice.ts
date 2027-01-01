@@ -199,6 +199,7 @@ interface CharacterEntryState {
   activeTab: EntryTabKey;
   isDirty: boolean;
   dirtyGeneration: number;
+  sessionId: number;
   isSaving: boolean;
   saveError: string | null;
   originalCharacterId: string | null;
@@ -212,6 +213,7 @@ const initialState: CharacterEntryState = {
   activeTab: 'identity',
   isDirty: false,
   dirtyGeneration: 0,
+  sessionId: 0,
   isSaving: false,
   saveError: null,
   originalCharacterId: null,
@@ -249,6 +251,7 @@ const characterEntrySlice = createSlice({
       state.activeTab = 'identity';
       state.isDirty = false;
       state.dirtyGeneration = 0;
+      state.sessionId += 1;
       state.isSaving = false;
       state.saveError = null;
       state.lastValidatedAt = null;
@@ -261,6 +264,7 @@ const characterEntrySlice = createSlice({
       state.activeTab = 'identity';
       state.isDirty = false;
       state.dirtyGeneration = 0;
+      state.sessionId += 1;
       state.isSaving = false;
       state.saveError = null;
       state.originalCharacterId = null;
@@ -301,7 +305,19 @@ const characterEntrySlice = createSlice({
      * showing 'Save*' and navigating back kept warning about unsaved changes
      * even immediately after a successful save.
      */
-    markSaved(state, action: PayloadAction<{ characterId: string; savedAtGeneration: number }>) {
+    markSaved(
+      state,
+      action: PayloadAction<{
+        characterId: string;
+        savedAtGeneration: number;
+        savedSessionId: number;
+      }>,
+    ) {
+      // Discard completions from a superseded session. loadCharacter and
+      // resetDraft both increment sessionId, so an in-flight save that started
+      // before the user switched characters cannot overwrite the new session's
+      // originalCharacterId or mode.
+      if (state.sessionId !== action.payload.savedSessionId) return;
       state.originalCharacterId = action.payload.characterId;
       state.mode = 'edit';
       // Only clear isDirty when no new edits arrived after the save snapshot was
