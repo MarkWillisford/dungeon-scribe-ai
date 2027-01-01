@@ -28,7 +28,9 @@
 //   - Any other processIssue failure: issue reset to `sandcastle`, loop continues.
 //   - main.mts changed on disk: process restarts itself to pick up new code.
 //   - Stale worktrees from prior crashed runs: removed before processing.
-//   - Rebase conflicts on stale branches: branch reset to main.
+//   - Stale branch with no open PR and rebase conflicts: branch reset to main.
+//   - Stale branch with an open PR: local branch reset to origin/<branch> (preserves
+//     commits pushed by babysit or the owner; no rebase attempted).
 //
 // Usage:
 //   npx tsx .sandcastle/main.mts
@@ -40,6 +42,7 @@ import { execSync, execFileSync, spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { readFileSync, appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { findOpenPR } from './git-helpers.js';
 
 // ---------------------------------------------------------------------------
 // Token usage logging
@@ -415,9 +418,17 @@ async function processIssue(issue: GitHubIssue, baseBranch = 'main'): Promise<vo
     // No stale worktree — nothing to do.
   }
 
-  // If the branch already exists, rebase it onto the base so the agent doesn't work
-  // on stale code. If the rebase conflicts (e.g. squash-merged commits, or parent
-  // branch was amended after babysit exited), reset the branch to the base and start fresh.
+  // If the branch already exists, bring it up to date before handing it to the agent.
+  //
+  // When an open PR already exists for this issue the remote branch is the source of
+  // truth: it may contain commits pushed by babysit or the owner that are not on the
+  // local branch. Fetch and fast-forward the local ref to match origin; do not rebase,
+  // because a rebase conflict in this path would otherwise silently reset the PR branch
+  // to main and discard those commits.
+  //
+  // When no open PR exists (first run, or a run before any PR was opened) rebase the
+  // local branch onto the base as before. Rebase conflicts on a branch with no PR mean
+  // the branch was stale anyway, so resetting to the base and starting fresh is safe.
   const rebaseTarget = baseBranch !== 'main' ? `origin/${baseBranch}` : 'main';
   let branchExists = false;
   try {
@@ -427,29 +438,39 @@ async function processIssue(issue: GitHubIssue, baseBranch = 'main'): Promise<vo
     // Branch doesn't exist yet — createSandbox will create it from current HEAD.
   }
   if (branchExists) {
-    try {
-      git(['rebase', rebaseTarget, branch], { stdio: 'pipe' });
-      // git rebase <upstream> <branch> checks out <branch> into the working tree.
-      // Return to the base ref so the SDK can create a fresh worktree for the branch.
-      if (baseBranch !== 'main') {
-        git(['checkout', '--detach', `origin/${baseBranch}`], { stdio: 'pipe' });
-      } else {
-        execSync('git checkout main', { encoding: 'utf8', stdio: 'pipe' });
-      }
-      console.log(`${branch} rebased onto ${baseBranch}.`);
-    } catch {
+    if (findOpenPR(issueNumber)) {
+      // An open PR exists — fetch origin and reset the local branch to match the
+      // remote, preserving commits pushed by babysit or the owner.
+      git(['fetch', 'origin', branch], { stdio: 'pipe' });
+      git(['branch', '-f', branch, `origin/${branch}`], { stdio: 'pipe' });
+      console.log(`${branch} has an open PR — reset local branch to origin/${branch}.`);
+    } else {
+      // No open PR — rebase onto the base. If rebase conflicts (squash-merged commits
+      // or amended parent), reset to the base and start fresh.
       try {
-        execSync('git rebase --abort', { encoding: 'utf8', stdio: 'pipe' });
+        git(['rebase', rebaseTarget, branch], { stdio: 'pipe' });
+        // git rebase <upstream> <branch> checks out <branch> into the working tree.
+        // Return to the base ref so the SDK can create a fresh worktree for the branch.
+        if (baseBranch !== 'main') {
+          git(['checkout', '--detach', `origin/${baseBranch}`], { stdio: 'pipe' });
+        } else {
+          execSync('git checkout main', { encoding: 'utf8', stdio: 'pipe' });
+        }
+        console.log(`${branch} rebased onto ${baseBranch}.`);
       } catch {
-        // Rebase may have already been aborted or not started cleanly.
+        try {
+          execSync('git rebase --abort', { encoding: 'utf8', stdio: 'pipe' });
+        } catch {
+          // Rebase may have already been aborted or not started cleanly.
+        }
+        if (baseBranch !== 'main') {
+          git(['checkout', '--detach', '--force', `origin/${baseBranch}`], { stdio: 'pipe' });
+        } else {
+          execSync('git checkout -f main', { encoding: 'utf8', stdio: 'pipe' });
+        }
+        git(['branch', '-f', branch, rebaseTarget], { stdio: 'pipe' });
+        console.log(`${branch} had rebase conflicts — reset to ${baseBranch}.`);
       }
-      if (baseBranch !== 'main') {
-        git(['checkout', '--detach', '--force', `origin/${baseBranch}`], { stdio: 'pipe' });
-      } else {
-        execSync('git checkout -f main', { encoding: 'utf8', stdio: 'pipe' });
-      }
-      git(['branch', '-f', branch, rebaseTarget], { stdio: 'pipe' });
-      console.log(`${branch} had rebase conflicts — reset to ${baseBranch}.`);
     }
   }
 
