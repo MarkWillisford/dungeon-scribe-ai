@@ -232,21 +232,52 @@ If the `sourcery-deferred` label does not exist yet, create it:
 gh label create "sourcery-deferred" --color "FBCA04" --description "Sourcery findings deferred for manual review" 2>/dev/null || true
 ```
 
-Then create the issue:
+Compose the body as a markdown checklist. Each item should include: the file/line referenced, the finding or reviewer comment (one-line summary), and the reason it was deferred. Link back to the PR.
+
+Before creating, check whether an open follow-up issue from a prior run already exists (idempotency guard):
 
 ```bash
+FOLLOWUP_ISSUE=$(gh issue list \
+  --label "sourcery-deferred" \
+  --state open \
+  --json number,title \
+  --jq ".[] | select(.title | test(\"PR #${PR_NUMBER}\")) | .number" \
+  | head -1)
+```
+
+If `FOLLOWUP_ISSUE` is non-empty, a prior run already filed the issue. Skip creation and use the existing number.
+
+If `FOLLOWUP_ISSUE` is empty, write the body to a temp file (prevents shell metacharacter expansion in the body text), then create the issue:
+
+```bash
+BODY_FILE=$(mktemp)
+cat > "$BODY_FILE" << 'ISSUEEOF'
+<checklist of deferred items with rationale>
+ISSUEEOF
 FOLLOWUP_URL=$(gh issue create \
   --title "Deferred review items from PR #${PR_NUMBER}" \
   --label "sourcery-deferred" \
-  --body "<checklist of deferred items with rationale>")
+  --body-file "$BODY_FILE")
+rm -f "$BODY_FILE"
 FOLLOWUP_ISSUE=$(echo "$FOLLOWUP_URL" | grep -oE '[0-9]+$')
 ```
 
-Format the body as a markdown checklist. Each item should include: the file/line referenced, the finding or reviewer comment (one-line summary), and the reason it was deferred. Link back to the PR.
+If the CLI exits non-zero before returning the URL, `FOLLOWUP_ISSUE` will be empty. Before treating the gap as unrecorded, do one fallback lookup in case the issue was created but the CLI exited before printing the URL:
+
+```bash
+if [ -z "$FOLLOWUP_ISSUE" ]; then
+  FOLLOWUP_ISSUE=$(gh issue list \
+    --label "sourcery-deferred" \
+    --state open \
+    --json number,title \
+    --jq ".[] | select(.title | test(\"PR #${PR_NUMBER}\")) | .number" \
+    | head -1)
+fi
+```
+
+If `FOLLOWUP_ISSUE` is still empty after the fallback, treat the gap as unrecorded. Do not retry creation.
 
 Do NOT label the issue `sandcastle` — these are for human review, not autonomous pickup.
-
-If issue creation fails, set `FOLLOWUP_ISSUE=""` and continue. Do not retry.
 
 If no items were Deferred this pass, set `FOLLOWUP_ISSUE=""`.
 
