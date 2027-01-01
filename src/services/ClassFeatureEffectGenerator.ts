@@ -162,11 +162,6 @@ export class ClassFeatureEffectGenerator {
     // reliably from prose alone. Falling back to flat values for all bonuses in
     // multi-bonus features is safer — the needs_review flag ensures review.
     const scaling = bonuses.length === 1 ? this.extractLevelScaling(description) : null;
-    // Apply the same conservative rule to conditions: when multiple bonuses are
-    // present, a single condition phrase likely restricts only one of them. We
-    // cannot reliably determine which one from prose alone, so we attach no
-    // condition and let the reviewer do so when they confirm the effect.
-    const condition = bonuses.length === 1 ? this.extractCondition(description) : null;
 
     const effects: Effect[] = [];
 
@@ -192,8 +187,13 @@ export class ClassFeatureEffectGenerator {
         verificationStatus: 'needs_review',
       };
 
-      if (condition) {
-        effect.condition = condition;
+      // Attribute the condition to this specific bonus by reading its afterText.
+      // A restriction phrase at the start of afterText belongs to this bonus; a
+      // restriction elsewhere in the description does not. This allows multi-bonus
+      // descriptions to carry per-bonus conditions rather than losing them all.
+      const bonusCondition = this.extractBonusCondition(bonus.afterText, description);
+      if (bonusCondition) {
+        effect.condition = bonusCondition;
       }
 
       effects.push(effect);
@@ -229,11 +229,23 @@ export class ClassFeatureEffectGenerator {
       const bonusType = typeWord
         ? (BONUS_TYPE_KEYWORDS[typeWord] ?? BonusType.UNTYPED)
         : BonusType.UNTYPED;
-      // Combined patterns always produce two bonuses; restriction detection for
-      // combined-pattern descriptions is left to the per-bonus afterText check below,
-      // but since these always produce multiple bonuses the multi-bonus rules apply.
-      results.push({ baseValue, bonusType, rawTarget: 'attack rolls', afterText: '' });
-      results.push({ baseValue, bonusType, rawTarget: 'damage rolls', afterText: '' });
+      // Capture afterText so restriction detection (hasUnrecognizedRestriction) works
+      // for combined-target descriptions like "+1 bonus on attack and damage rolls
+      // against evil outsiders". Without this, 'against evil outsiders' is invisible
+      // to the per-bonus check and both effects emit unconditional.
+      const combinedAfterText = description.slice(cm.index + cm[0].length).trimStart();
+      results.push({
+        baseValue,
+        bonusType,
+        rawTarget: 'attack rolls',
+        afterText: combinedAfterText,
+      });
+      results.push({
+        baseValue,
+        bonusType,
+        rawTarget: 'damage rolls',
+        afterText: combinedAfterText,
+      });
     }
 
     // Main pass: match all other "+N [type] bonus to/on <target>" patterns.
@@ -405,6 +417,26 @@ export class ClassFeatureEffectGenerator {
       return this.extractCondition(description) === null;
     }
     return false;
+  }
+
+  /**
+   * Returns the EffectCondition for a specific bonus, or null if the bonus has
+   * no attributed condition. Called only after hasUnrecognizedRestriction has
+   * confirmed the bonus should not be dropped.
+   *
+   * A condition is attributed to this bonus when its afterText begins with a
+   * recognizable condition keyword (while / when / if / during). At that point
+   * extractCondition is guaranteed to return non-null (hasUnrecognizedRestriction
+   * already returned false, which means it succeeded).
+   */
+  private static extractBonusCondition(
+    afterText: string,
+    description: string,
+  ): EffectCondition | null {
+    if (/^(?:while|when|if|during|in)\b/i.test(afterText)) {
+      return this.extractCondition(description);
+    }
+    return null;
   }
 
   // ---- Condition extraction ----

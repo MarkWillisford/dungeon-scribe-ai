@@ -356,6 +356,41 @@ describe('multi-bonus features', () => {
     expect(effects[0].target).toBe('ac.dodge');
     expect(effects[0].value).toBe(2);
   });
+
+  it('attaches a condition to the bonus whose afterText names it, leaves the other flat (452.4)', () => {
+    // "+1 dodge to AC" afterText begins with "and a" — no restriction attributed to it.
+    // "+1 Reflex" afterText begins with "while wearing light armor or no armor" — parseable
+    // armor_type condition; that condition is attributed to and emitted with that bonus.
+    // Emitting both flat/unconditional was the pre-fix behaviour this test guards against.
+    const feature = flatFeature(
+      'At 3rd level, the duelist gains a +1 dodge bonus to AC and a +1 bonus on Reflex saves while wearing light armor or no armor.',
+      'Dual Defense',
+    );
+    const effects = ClassFeatureEffectGenerator.generateEffects(feature, 'Duelist');
+    expect(effects).toHaveLength(2);
+    const acEffect = effects.find((e) => e.target === 'ac.dodge');
+    const reflexEffect = effects.find((e) => e.target === 'save.reflex');
+    expect(acEffect).toBeDefined();
+    expect(reflexEffect).toBeDefined();
+    expect(acEffect?.condition).toBeUndefined();
+    expect(reflexEffect?.condition).toEqual({
+      type: 'armor_type',
+      params: { maxArmor: 'light' },
+      description: 'while wearing light armor or no armor',
+    });
+  });
+
+  it('drops both attack and damage bonuses when combined target has "against" restriction (452.4)', () => {
+    // The combined pre-pass used to set afterText:"" for both bonuses, making the
+    // "against evil outsiders" restriction invisible to hasUnrecognizedRestriction.
+    // Both effects were emitted unconditional — the pre-fix behaviour this guards against.
+    const feature = flatFeature(
+      'The paladin gains a +1 bonus on attack and damage rolls against evil outsiders.',
+      'Smite Variant',
+    );
+    const effects = ClassFeatureEffectGenerator.generateEffects(feature, 'Paladin');
+    expect(effects).toHaveLength(0);
+  });
 });
 
 // ---- verificationStatus propagation -----------------------------------------
