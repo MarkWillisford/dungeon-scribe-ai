@@ -194,7 +194,7 @@ jobs:
           exit 1
 
       - name: Fail on unknown babysit error
-        if: steps.babysit.outcome == 'failure' && steps.classify.outputs.is_rate_limit == 'false'
+        if: steps.babysit.outcome == 'failure' && steps.classify.outcome == 'success' && steps.classify.outputs.is_rate_limit == 'false'
         env:
           BABYSIT_EXECUTION_FILE: ${{ steps.babysit.outputs.execution_file || '' }}
         run: |
