@@ -460,9 +460,10 @@ async function processIssue(issue: GitHubIssue, baseBranch = 'main'): Promise<vo
         git(['branch', '-f', branch, 'FETCH_HEAD'], { stdio: 'pipe' });
         console.log(`${branch} has an open PR — reset local branch to origin/${branch}.`);
       } catch {
-        // Remote branch absent — fall back to the rebase path.
-        console.warn(`Fetch of ${branch} from origin failed — falling back to rebase path.`);
-        prState = 'none';
+        // Fetch failed (transient network issue or remote branch deleted).
+        // Keep prState as 'open' so the rebase-and-reset path below is skipped;
+        // createSandbox will start from the existing local branch state instead.
+        console.warn(`Fetch of ${branch} from origin failed — continuing from local branch state.`);
       }
     } else if (prState === 'conflicting') {
       // CONFLICTING open PR (re-queued by the conflict-watcher for rebase resolution):
