@@ -379,8 +379,11 @@ export function characterLevelForClassLevel(
 // array only appears on older persisted characters — reading both keeps this
 // correct today and when a class can carry several archetypes (issue #249).
 export function selectedArchetypeNames(
-  cls: Pick<ClassEntry, 'archetype' | 'archetypeName'>,
+  cls: Pick<ClassEntry, 'archetype' | 'archetypeName' | 'archetypes'>,
 ): string[] {
+  if (cls.archetypes && cls.archetypes.length > 0) {
+    return cls.archetypes.map((a) => a.name);
+  }
   const names = cls.archetype ?? [];
   return cls.archetypeName ? [...names, cls.archetypeName] : names;
 }
