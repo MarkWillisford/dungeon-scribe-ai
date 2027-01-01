@@ -1120,7 +1120,7 @@ const characterEntrySlice = createSlice({
       state.character.companions = state.character.companions.filter(
         (c) => !(c.grantedBy.type === 'class' && c.grantedBy.classEntryId === classId),
       );
-      if (state.character.companions.length !== before) state.isDirty = true;
+      if (state.character.companions.length !== before) setDirty(state);
     },
 
     // Set or clear a single ability score override on a companion. Pass
@@ -2122,7 +2122,7 @@ const characterEntrySlice = createSlice({
     removeEidolon(state, action: PayloadAction<string>) {
       const before = state.character.eidolons.length;
       state.character.eidolons = state.character.eidolons.filter((e) => e.id !== action.payload);
-      if (state.character.eidolons.length !== before) state.isDirty = true;
+      if (state.character.eidolons.length !== before) setDirty(state);
     },
 
     renameEidolon(state, action: PayloadAction<{ eidolonId: string; name: string }>) {
@@ -2208,7 +2208,7 @@ const characterEntrySlice = createSlice({
       eid.selectedEvolutions = eid.selectedEvolutions.filter(
         (s) => s.instanceId !== action.payload.instanceId,
       );
-      if (eid.selectedEvolutions.length !== before) state.isDirty = true;
+      if (eid.selectedEvolutions.length !== before) setDirty(state);
     },
 
     updateEvolutionMetadata(
@@ -2278,7 +2278,7 @@ const characterEntrySlice = createSlice({
       cls.summonerBroodmaster.sharedEvolutions = cls.summonerBroodmaster.sharedEvolutions.filter(
         (s) => s.instanceId !== action.payload.instanceId,
       );
-      if (cls.summonerBroodmaster.sharedEvolutions.length !== before) state.isDirty = true;
+      if (cls.summonerBroodmaster.sharedEvolutions.length !== before) setDirty(state);
     },
 
     // ---- Aspect / Greater Aspect (live on the DraftEidolon) ----
@@ -2329,7 +2329,7 @@ const characterEntrySlice = createSlice({
       eid.aspectTransfer.summonerEvolutions = eid.aspectTransfer.summonerEvolutions.filter(
         (s) => s.instanceId !== action.payload.instanceId,
       );
-      if (eid.aspectTransfer.summonerEvolutions.length !== before) state.isDirty = true;
+      if (eid.aspectTransfer.summonerEvolutions.length !== before) setDirty(state);
     },
 
     // ---- Notes ----
