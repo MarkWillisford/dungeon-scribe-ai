@@ -17,6 +17,9 @@ export class ConditionEvaluatorService {
       case 'armor_type':
         return this.evaluateArmorType(condition, character);
 
+      case 'carried_load':
+        return this.evaluateCarriedLoad(condition, character);
+
       // Condition types not yet implemented — pass through so existing
       // conditional bonuses (e.g. Startoss Style) remain active and
       // show as conditional in the breakdown rather than being dropped.
@@ -53,6 +56,27 @@ export class ConditionEvaluatorService {
     if (maxArmor === 'light') return maxEquippedWeight === 0;
     if (maxArmor === 'medium') return maxEquippedWeight <= 1;
     if (maxArmor === 'heavy' || maxArmor === undefined) return true;
+    return false;
+  }
+
+  private static evaluateCarriedLoad(condition: EffectCondition, character: Character): boolean {
+    const maxLoad = condition.params.maxLoad as string | undefined;
+    const level = character.equipment.encumbranceLevel;
+
+    // Encumbrance not tracked — treat as light load, condition passes
+    if (level === undefined) return true;
+
+    const loadRank = (l: string): number => {
+      if (l === 'light') return 0;
+      if (l === 'medium') return 1;
+      if (l === 'heavy') return 2;
+      if (l === 'overloaded') return 3;
+      return 3;
+    };
+
+    if (maxLoad === 'light') return loadRank(level) === 0;
+    if (maxLoad === 'medium') return loadRank(level) <= 1;
+    if (maxLoad === 'heavy') return loadRank(level) <= 2;
     return false;
   }
 }

@@ -375,11 +375,18 @@ export const CORE_FEATS: FeatDefinition[] = [
         target: 'speed.base',
         value: 5,
         source: 'Fleet',
-        condition: {
-          type: 'armor_type',
-          params: { maxArmor: 'light' },
-          description: 'While wearing light or no armor and not carrying a medium or heavy load',
-        },
+        conditions: [
+          {
+            type: 'armor_type',
+            params: { maxArmor: 'light' },
+            description: 'While wearing light or no armor',
+          },
+          {
+            type: 'carried_load',
+            params: { maxLoad: 'light' },
+            description: 'While carrying at most a light load',
+          },
+        ],
       },
     ],
     activationMode: 'conditional',

@@ -488,20 +488,25 @@ export class ModifierPipelineService {
       if (effect.duration && effect.duration.remaining <= 0 && effect.duration.type !== 'permanent')
         continue;
 
-      // Skip effects whose condition is not satisfied for this character
+      // Skip effects whose condition(s) are not satisfied for this character.
+      // effect.condition (singular) and every entry in effect.conditions are ANDed together.
       if (!ConditionEvaluatorService.evaluate(effect.condition, character)) continue;
+      if (effect.conditions?.some((c) => !ConditionEvaluatorService.evaluate(c, character)))
+        continue;
 
       try {
         const value = FormulaService.resolveValue(effect.value, context);
-        const conditional = effect.condition !== undefined && effect.condition.type !== 'always';
+        const hasConditions =
+          (effect.condition !== undefined && effect.condition.type !== 'always') ||
+          (effect.conditions !== undefined && effect.conditions.some((c) => c.type !== 'always'));
         resolved.push({
           target: effect.target,
           bonusType: (effect.bonusType as BonusType) ?? BonusType.UNTYPED,
           value,
           source: effect.source,
-          condition: effect.condition,
+          condition: effect.condition ?? effect.conditions?.[0],
           verificationStatus: effect.verificationStatus,
-          conditional,
+          conditional: hasConditions,
         });
       } catch {
         // Skip effects with invalid formulas rather than crashing
