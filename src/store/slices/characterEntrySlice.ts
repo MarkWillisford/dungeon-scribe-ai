@@ -198,6 +198,7 @@ interface CharacterEntryState {
   mode: EntryMode;
   activeTab: EntryTabKey;
   isDirty: boolean;
+  dirtyGeneration: number;
   isSaving: boolean;
   saveError: string | null;
   originalCharacterId: string | null;
@@ -210,12 +211,22 @@ const initialState: CharacterEntryState = {
   mode: 'new',
   activeTab: 'identity',
   isDirty: false,
+  dirtyGeneration: 0,
   isSaving: false,
   saveError: null,
   originalCharacterId: null,
   lastValidatedAt: null,
   validationWarnings: [],
 };
+
+// Marks the character as dirty and bumps the generation counter. Every
+// reducer that represents a user edit calls this instead of setting isDirty
+// directly, so the thunk can detect changes that arrived while a save was
+// in flight.
+function setDirty(state: { isDirty: boolean; dirtyGeneration: number }): void {
+  state.isDirty = true;
+  state.dirtyGeneration += 1;
+}
 
 // ---- Slice ----
 
@@ -237,6 +248,7 @@ const characterEntrySlice = createSlice({
       state.originalCharacterId = action.payload.characterId ?? null;
       state.activeTab = 'identity';
       state.isDirty = false;
+      state.dirtyGeneration = 0;
       state.isSaving = false;
       state.saveError = null;
       state.lastValidatedAt = null;
@@ -248,6 +260,7 @@ const characterEntrySlice = createSlice({
       state.mode = 'new';
       state.activeTab = 'identity';
       state.isDirty = false;
+      state.dirtyGeneration = 0;
       state.isSaving = false;
       state.saveError = null;
       state.originalCharacterId = null;
@@ -260,7 +273,7 @@ const characterEntrySlice = createSlice({
     },
 
     markDirty(state) {
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setSaving(state, action: PayloadAction<boolean>) {
@@ -288,10 +301,15 @@ const characterEntrySlice = createSlice({
      * showing 'Save*' and navigating back kept warning about unsaved changes
      * even immediately after a successful save.
      */
-    markSaved(state, action: PayloadAction<{ characterId: string }>) {
+    markSaved(state, action: PayloadAction<{ characterId: string; savedAtGeneration: number }>) {
       state.originalCharacterId = action.payload.characterId;
       state.mode = 'edit';
-      state.isDirty = false;
+      // Only clear isDirty when no new edits arrived after the save snapshot was
+      // taken. If dirtyGeneration has advanced, those edits are not in the saved
+      // document and the character must stay dirty until a later save includes them.
+      if (state.dirtyGeneration === action.payload.savedAtGeneration) {
+        state.isDirty = false;
+      }
       state.saveError = null;
     },
 
@@ -323,12 +341,12 @@ const characterEntrySlice = createSlice({
 
     setName(state, action: PayloadAction<string>) {
       state.character.info.name = action.payload;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setPlayer(state, action: PayloadAction<string>) {
       state.character.info.player = action.payload;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setRace(
@@ -370,7 +388,7 @@ const characterEntrySlice = createSlice({
         state.character.abilityScores[k].racial = action.payload.racialBonuses[k] ?? 0;
       });
       syncFeatSlotsFromClasses(state.character);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setRacialFlexChoice(state, action: PayloadAction<{ index: number; value: string }>) {
@@ -384,7 +402,7 @@ const characterEntrySlice = createSlice({
         bonuses,
         state.character.info.racialFlexChoices,
       );
-      state.isDirty = true;
+      setDirty(state);
     },
 
     upsertRacialChoice(state, action: PayloadAction<RacialChoice>) {
@@ -399,7 +417,7 @@ const characterEntrySlice = createSlice({
       } else {
         state.character.info.racialChoices.push(action.payload);
       }
-      state.isDirty = true;
+      setDirty(state);
     },
 
     toggleAlternateRacialTrait(state, action: PayloadAction<string>) {
@@ -413,12 +431,12 @@ const characterEntrySlice = createSlice({
       } else {
         state.character.info.selectedAlternateRacialTraits.push(artName);
       }
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setAlignment(state, action: PayloadAction<Alignment>) {
       state.character.info.alignment = action.payload;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setDeity(state, action: PayloadAction<string>) {
@@ -432,70 +450,70 @@ const characterEntrySlice = createSlice({
           }
         }
       }
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setGender(state, action: PayloadAction<string>) {
       state.character.info.gender = action.payload;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setAge(state, action: PayloadAction<string>) {
       state.character.info.age = parseInt(action.payload, 10) || 0;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setHeight(state, action: PayloadAction<string>) {
       state.character.info.height = action.payload;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setWeight(state, action: PayloadAction<string>) {
       state.character.info.weight = action.payload;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setHair(state, action: PayloadAction<string>) {
       state.character.info.hair = action.payload;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setEyes(state, action: PayloadAction<string>) {
       state.character.info.eyes = action.payload;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setSkin(state, action: PayloadAction<string>) {
       state.character.info.skin = action.payload;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setBackground(state, action: PayloadAction<string>) {
       state.character.info.background = action.payload;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setPortrait(state, action: PayloadAction<string>) {
       state.character.info.portrait = action.payload;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     // ---- Abilities ----
 
     setAbilityBase(state, action: PayloadAction<{ ability: AbilityKey; value: number }>) {
       state.character.abilityScores[action.payload.ability].base = action.payload.value;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setAbilityInherent(state, action: PayloadAction<{ ability: AbilityKey; value: number }>) {
       state.character.abilityScores[action.payload.ability].inherent = action.payload.value;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     addOtherBonus(state, action: PayloadAction<ManualAbilityBonus>) {
       if (!state.character.manualAbilityBonuses) state.character.manualAbilityBonuses = [];
       state.character.manualAbilityBonuses.push(action.payload);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     removeOtherBonus(state, action: PayloadAction<{ ability: AbilityKey; index: number }>) {
@@ -512,7 +530,7 @@ const characterEntrySlice = createSlice({
         return false;
       });
       if (globalIndex !== -1) state.character.manualAbilityBonuses.splice(globalIndex, 1);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     updateOtherBonus(
@@ -538,7 +556,7 @@ const characterEntrySlice = createSlice({
         value: action.payload.value,
         source: action.payload.source,
       };
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setLevelIncrementAbility(
@@ -555,12 +573,12 @@ const characterEntrySlice = createSlice({
             state.character.levelIncrementSlots.filter((s) => s.ability === k).length;
         });
       }
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setLevelIncrementSlots(state, action: PayloadAction<LevelIncrementSlot[]>) {
       state.character.levelIncrementSlots = action.payload;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     // ---- Classes ----
@@ -586,7 +604,7 @@ const characterEntrySlice = createSlice({
       syncFeatSlotsFromClasses(state.character);
       syncLevelIncrementSlots(state.character);
       HitDiceService.sync(state.character);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     removeClass(state, action: PayloadAction<string>) {
@@ -636,7 +654,7 @@ const characterEntrySlice = createSlice({
       }
       syncFeatSlotsFromClasses(state.character);
       syncLevelIncrementSlots(state.character);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     updateClassLevel(state, action: PayloadAction<{ id: string; level: number }>) {
@@ -726,7 +744,7 @@ const characterEntrySlice = createSlice({
       syncFeatSlotsFromClasses(state.character);
       syncLevelIncrementSlots(state.character);
       HitDiceService.sync(state.character);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     /**
@@ -752,7 +770,7 @@ const characterEntrySlice = createSlice({
       const clamped = Math.max(1, Math.min(cls.hitDieSize, Math.floor(value)));
       cls.hitDieResults[levelIndex] = clamped;
       (cls.hitDieSources ??= [])[levelIndex] = source;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     /** Replace every level of one class entry at once (roll all / average all). */
@@ -770,7 +788,7 @@ const characterEntrySlice = createSlice({
       cls.hitDieSources = cls.hitDieResults.map(() => source);
       // A short values array still has to leave the class fully populated.
       HitDiceService.sync(state.character);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     updateClassArchetype(
@@ -832,7 +850,7 @@ const characterEntrySlice = createSlice({
           cls.archetypes = [];
           cls.archetype = [];
         }
-        state.isDirty = true;
+        setDirty(state);
       }
     },
 
@@ -918,7 +936,7 @@ const characterEntrySlice = createSlice({
       // Keep deprecated scalar fields in sync for backward compat consumers.
       cls.archetypeId = archetypeId;
       cls.archetypeName = archetype.name;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     updateClassSpellcastingAdvancement(
@@ -933,7 +951,7 @@ const characterEntrySlice = createSlice({
       );
       if (cls) {
         cls.spellcastingAdvancement = action.payload.advancement;
-        state.isDirty = true;
+        setDirty(state);
       }
     },
 
@@ -977,7 +995,7 @@ const characterEntrySlice = createSlice({
             cls.classFeatures.push({ ...grantedFeature, effects: [] });
           }
         }
-        state.isDirty = true;
+        setDirty(state);
       }
     },
 
@@ -985,7 +1003,7 @@ const characterEntrySlice = createSlice({
       const cls = state.character.classes.classes.find((c) => (c.id ?? c.name) === action.payload);
       if (cls) {
         cls.prereqOverride = !cls.prereqOverride;
-        state.isDirty = true;
+        setDirty(state);
       }
     },
 
@@ -1012,7 +1030,7 @@ const characterEntrySlice = createSlice({
           );
         }
       }
-      state.isDirty = true;
+      setDirty(state);
     },
 
     // ---- Companions ----------------------------------------------------
@@ -1059,7 +1077,7 @@ const characterEntrySlice = createSlice({
         background: '',
       };
       state.character.companions.push(companion);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     removeCompanion(state, action: PayloadAction<string>) {
@@ -1067,7 +1085,7 @@ const characterEntrySlice = createSlice({
       state.character.companions = state.character.companions.filter(
         (c) => c.instanceId !== instanceId,
       );
-      state.isDirty = true;
+      setDirty(state);
     },
 
     renameCompanion(state, action: PayloadAction<{ instanceId: string; name: string }>) {
@@ -1076,7 +1094,7 @@ const characterEntrySlice = createSlice({
       );
       if (comp) {
         comp.name = action.payload.name;
-        state.isDirty = true;
+        setDirty(state);
       }
     },
 
@@ -1089,7 +1107,7 @@ const characterEntrySlice = createSlice({
       );
       if (comp) {
         comp.effectiveProgressionLevel = action.payload.effectiveProgressionLevel;
-        state.isDirty = true;
+        setDirty(state);
       }
     },
 
@@ -1125,7 +1143,7 @@ const characterEntrySlice = createSlice({
       } else {
         comp.abilityScoreOverrides[ability] = value;
       }
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setCompanionHP(
@@ -1141,7 +1159,7 @@ const characterEntrySlice = createSlice({
       );
       if (!comp) return;
       comp.hp[action.payload.field] = action.payload.value;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     // Swap the companion form (e.g. Druid Nature Bond changes from Wolf to
@@ -1154,7 +1172,7 @@ const characterEntrySlice = createSlice({
       );
       if (!comp) return;
       comp.sourceEntryId = action.payload.sourceEntryId;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setCompanionNotes(state, action: PayloadAction<{ instanceId: string; notes: string }>) {
@@ -1163,7 +1181,7 @@ const characterEntrySlice = createSlice({
       );
       if (!comp) return;
       comp.notes = action.payload.notes;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     // Phase 1.6: companion feats. Slots are derived from effective level via
@@ -1175,7 +1193,7 @@ const characterEntrySlice = createSlice({
       );
       if (!comp) return;
       comp.feats.push(action.payload.feat);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     // Removes the feat at a specific index so duplicates (e.g. two Toughness
@@ -1188,7 +1206,7 @@ const characterEntrySlice = createSlice({
       const { index } = action.payload;
       if (index < 0 || index >= comp.feats.length) return;
       comp.feats.splice(index, 1);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     // Toggle a trick on/off. Tricks are a set; no duplicates. The UI enforces
@@ -1202,7 +1220,7 @@ const characterEntrySlice = createSlice({
       const idx = comp.tricks.indexOf(trick);
       if (idx === -1) comp.tricks.push(trick);
       else comp.tricks.splice(idx, 1);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     // Set skill ranks for a given skill. Passing 0 clears the key so the
@@ -1221,7 +1239,7 @@ const characterEntrySlice = createSlice({
       } else {
         comp.skillRanks[skill] = ranks;
       }
-      state.isDirty = true;
+      setDirty(state);
     },
 
     // Phase 1.7: long-form narrative. Kept separate from `notes` (short
@@ -1236,7 +1254,7 @@ const characterEntrySlice = createSlice({
       );
       if (!comp) return;
       comp.background = action.payload.background;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setCompanionHDAbilityIncrease(
@@ -1260,7 +1278,7 @@ const characterEntrySlice = createSlice({
           ability: action.payload.ability,
         });
       }
-      state.isDirty = true;
+      setDirty(state);
     },
 
     // Phase 1.7: applied templates. Companion-side mirror of the character's
@@ -1278,7 +1296,7 @@ const characterEntrySlice = createSlice({
       );
       if (!comp) return;
       comp.appliedTemplates.push(action.payload.template);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     removeCompanionTemplateAt(state, action: PayloadAction<{ instanceId: string; index: number }>) {
@@ -1289,7 +1307,7 @@ const characterEntrySlice = createSlice({
       const { index } = action.payload;
       if (index < 0 || index >= comp.appliedTemplates.length) return;
       comp.appliedTemplates.splice(index, 1);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     updateCompanionTemplateAt(
@@ -1307,7 +1325,7 @@ const characterEntrySlice = createSlice({
       const { index, patch } = action.payload;
       if (index < 0 || index >= comp.appliedTemplates.length) return;
       comp.appliedTemplates[index] = { ...comp.appliedTemplates[index], ...patch };
-      state.isDirty = true;
+      setDirty(state);
     },
 
     // Phase 1.7: companion equipment. Scoped to wondrous/magic-item-style
@@ -1350,7 +1368,7 @@ const characterEntrySlice = createSlice({
       };
       comp.equipment.magicItems.push(placed);
       comp.equipment.equippedSlots[slot] = placed.instanceId;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     unequipCompanionMagicItem(
@@ -1368,7 +1386,7 @@ const characterEntrySlice = createSlice({
         (m) => m.instanceId !== instanceIdInSlot,
       );
       delete comp.equipment.equippedSlots[slot];
-      state.isDirty = true;
+      setDirty(state);
     },
 
     toggleFavoredClass(state, action: PayloadAction<string>) {
@@ -1392,7 +1410,7 @@ const characterEntrySlice = createSlice({
       } else {
         target.favoredClassBonuses = undefined;
       }
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setFavoredClassBonuses(
@@ -1404,7 +1422,7 @@ const characterEntrySlice = createSlice({
       );
       if (cls) {
         cls.favoredClassBonuses = action.payload.selections.filter((s) => s.level <= cls.level);
-        state.isDirty = true;
+        setDirty(state);
       }
     },
 
@@ -1413,7 +1431,7 @@ const characterEntrySlice = createSlice({
       state.character.classes.classes = action.payload
         .map((id) => map.get(id))
         .filter(Boolean) as ClassEntry[];
-      state.isDirty = true;
+      setDirty(state);
     },
 
     initLevelOrder(state) {
@@ -1427,7 +1445,7 @@ const characterEntrySlice = createSlice({
         }
       }
       state.character.classes.levelOrder = order;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     swapLevelSlot(state, action: PayloadAction<{ charLevel: number; newClassId: string }>) {
@@ -1482,7 +1500,7 @@ const characterEntrySlice = createSlice({
       );
       syncFeatSlotsFromClasses(state.character);
       syncLevelIncrementSlots(state.character);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     splitClass(
@@ -1566,7 +1584,7 @@ const characterEntrySlice = createSlice({
       );
       syncFeatSlotsFromClasses(state.character);
       syncLevelIncrementSlots(state.character);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     // ---- Templates ----
@@ -1587,7 +1605,7 @@ const characterEntrySlice = createSlice({
       } else {
         state.character.appliedTemplates.push(template);
       }
-      state.isDirty = true;
+      setDirty(state);
     },
 
     removeTemplate(state, action: PayloadAction<string>) {
@@ -1604,7 +1622,7 @@ const characterEntrySlice = createSlice({
         (c) => !(c.grantedBy.type === 'template' && c.grantedBy.templateId === removedId),
       );
 
-      state.isDirty = true;
+      setDirty(state);
     },
 
     updateTemplate(state, action: PayloadAction<AppliedTemplate>) {
@@ -1617,13 +1635,13 @@ const characterEntrySlice = createSlice({
             description: action.payload.freeGrantNote ?? '',
             grantedBy: action.payload.grantedBy ?? '',
           };
-          state.isDirty = true;
+          setDirty(state);
         }
       } else {
         const idx = state.character.appliedTemplates.findIndex((t) => t.id === action.payload.id);
         if (idx >= 0) {
           state.character.appliedTemplates[idx] = action.payload;
-          state.isDirty = true;
+          setDirty(state);
         }
       }
     },
@@ -1633,7 +1651,7 @@ const characterEntrySlice = createSlice({
       state.character.appliedTemplates = action.payload
         .map((id) => map.get(id))
         .filter(Boolean) as AppliedTemplate[];
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setTemplateAcquiredAtECL(
@@ -1643,7 +1661,7 @@ const characterEntrySlice = createSlice({
       const t = state.character.appliedTemplates.find((t) => t.id === action.payload.id);
       if (t) {
         t.acquiredAtCharacterLevel = action.payload.acquiredAtECL;
-        state.isDirty = true;
+        setDirty(state);
       }
     },
 
@@ -1676,7 +1694,7 @@ const characterEntrySlice = createSlice({
         templateChoices: newTemplateChoices,
         features: newFeatures,
       };
-      state.isDirty = true;
+      setDirty(state);
     },
 
     // ---- Combat stats ----
@@ -1766,7 +1784,7 @@ const characterEntrySlice = createSlice({
           cs.movement.climb = value ?? 0;
           break;
       }
-      state.isDirty = true;
+      setDirty(state);
     },
 
     // ---- Skills ----
@@ -1787,7 +1805,7 @@ const characterEntrySlice = createSlice({
           misc: action.payload.entry.misc,
         };
       }
-      state.isDirty = true;
+      setDirty(state);
     },
 
     removeSkillEntry(state, action: PayloadAction<string>) {
@@ -1797,7 +1815,7 @@ const characterEntrySlice = createSlice({
       if (skill && typeof skill === 'object' && 'ranks' in skill) {
         skill.ranks = 0;
         skill.misc = 0;
-        state.isDirty = true;
+        setDirty(state);
       }
     },
 
@@ -1805,14 +1823,14 @@ const characterEntrySlice = createSlice({
 
     addTrait(state, action: PayloadAction<CharacterTrait>) {
       state.character.traits.traits.push(action.payload);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     removeTrait(state, action: PayloadAction<string>) {
       state.character.traits.traits = state.character.traits.traits.filter(
         (t) => (t.id ?? t.traitId) !== action.payload,
       );
-      state.isDirty = true;
+      setDirty(state);
     },
 
     // ---- Flaws ----
@@ -1820,7 +1838,7 @@ const characterEntrySlice = createSlice({
     addFlaw(state, action: PayloadAction<CharacterFlaw>) {
       state.character.flaws.flaws.push(action.payload);
       syncFeatSlotsFromClasses(state.character);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     removeFlaw(state, action: PayloadAction<string>) {
@@ -1828,14 +1846,14 @@ const characterEntrySlice = createSlice({
         (f) => f.flawId !== action.payload,
       );
       syncFeatSlotsFromClasses(state.character);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     // ---- Feats ----
 
     syncFeatSlots(state) {
       syncFeatSlotsFromClasses(state.character);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     addFeatSlot(
@@ -1861,7 +1879,7 @@ const characterEntrySlice = createSlice({
         ...(slot.sourceLabel ? { sourceLabel: slot.sourceLabel } : {}),
       });
       state.character.feats.feats.sort((a, b) => a.grantedAtLevel - b.grantedAtLevel);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     removeFeatSlot(state, action: PayloadAction<string>) {
@@ -1869,7 +1887,7 @@ const characterEntrySlice = createSlice({
       state.character.feats.feats = state.character.feats.feats.filter(
         (f) => f.source !== action.payload,
       );
-      state.isDirty = true;
+      setDirty(state);
     },
 
     assignFeat(
@@ -1910,7 +1928,7 @@ const characterEntrySlice = createSlice({
           ...(action.payload.sourceLabel ? { sourceLabel: action.payload.sourceLabel } : {}),
         });
       }
-      state.isDirty = true;
+      setDirty(state);
     },
 
     unassignFeat(state, action: PayloadAction<string>) {
@@ -1921,7 +1939,7 @@ const characterEntrySlice = createSlice({
         feat.featId = '';
         feat.name = '';
       }
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setFeatChoices(
@@ -1931,7 +1949,7 @@ const characterEntrySlice = createSlice({
       const feat = state.character.feats.feats.find((f) => f.source === action.payload.slotId);
       if (feat) {
         feat.choices = action.payload.choices;
-        state.isDirty = true;
+        setDirty(state);
       }
     },
 
@@ -1941,7 +1959,7 @@ const characterEntrySlice = createSlice({
       );
       if (feat) {
         feat.prereqOverride = !feat.prereqOverride;
-        state.isDirty = true;
+        setDirty(state);
       }
     },
 
@@ -1949,21 +1967,21 @@ const characterEntrySlice = createSlice({
 
     addSpellcastingPool(state, action: PayloadAction<SpellcastingPool>) {
       state.character.spellcasting.pools.push(action.payload);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     removeSpellcastingPool(state, action: PayloadAction<string>) {
       state.character.spellcasting.pools = state.character.spellcasting.pools.filter(
         (p) => p.id !== action.payload,
       );
-      state.isDirty = true;
+      setDirty(state);
     },
 
     updatePoolCastingAbility(state, action: PayloadAction<{ poolId: string; ability: string }>) {
       const pool = state.character.spellcasting.pools.find((p) => p.id === action.payload.poolId);
       if (pool) {
         pool.spellAbility = action.payload.ability.toUpperCase() as typeof pool.spellAbility;
-        state.isDirty = true;
+        setDirty(state);
       }
     },
 
@@ -1974,7 +1992,7 @@ const characterEntrySlice = createSlice({
       const pool = state.character.spellcasting.pools.find((p) => p.id === action.payload.poolId);
       if (pool) {
         pool.spellsPerDay.misc[action.payload.spellLevel] = action.payload.value;
-        state.isDirty = true;
+        setDirty(state);
       }
     },
 
@@ -1984,7 +2002,7 @@ const characterEntrySlice = createSlice({
       if (!state.character.editorEquipment) state.character.editorEquipment = [];
       state.character.editorEquipment.push(action.payload);
       state.character = ModifierPipelineService.recalculate(state.character);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     removeEquipment(state, action: PayloadAction<string>) {
@@ -1993,7 +2011,7 @@ const characterEntrySlice = createSlice({
           (e) => e.id !== action.payload,
         );
         state.character = ModifierPipelineService.recalculate(state.character);
-        state.isDirty = true;
+        setDirty(state);
       }
     },
 
@@ -2003,7 +2021,7 @@ const characterEntrySlice = createSlice({
         if (idx >= 0) {
           state.character.editorEquipment[idx] = action.payload;
           state.character = ModifierPipelineService.recalculate(state.character);
-          state.isDirty = true;
+          setDirty(state);
         }
       }
     },
@@ -2015,7 +2033,7 @@ const characterEntrySlice = createSlice({
         item.containerId = undefined;
         item.unequippedFromSlot = undefined;
         state.character = ModifierPipelineService.recalculate(state.character);
-        state.isDirty = true;
+        setDirty(state);
       }
     },
 
@@ -2031,7 +2049,7 @@ const characterEntrySlice = createSlice({
         }
         item.slot = undefined;
         state.character = ModifierPipelineService.recalculate(state.character);
-        state.isDirty = true;
+        setDirty(state);
       }
     },
 
@@ -2056,7 +2074,7 @@ const characterEntrySlice = createSlice({
       item.unequippedFromSlot = undefined;
       item.containerId = undefined;
       state.character = ModifierPipelineService.recalculate(state.character);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     assignEquipmentContainer(state, action: PayloadAction<{ id: string; containerId: string }>) {
@@ -2066,7 +2084,7 @@ const characterEntrySlice = createSlice({
         item.slot = undefined;
         item.isOrbiting = false;
         state.character = ModifierPipelineService.recalculate(state.character);
-        state.isDirty = true;
+        setDirty(state);
       }
     },
 
@@ -2098,7 +2116,7 @@ const characterEntrySlice = createSlice({
         selectedEvolutions: [],
       };
       state.character.eidolons.push(newEidolon);
-      state.isDirty = true;
+      setDirty(state);
     },
 
     removeEidolon(state, action: PayloadAction<string>) {
@@ -2111,7 +2129,7 @@ const characterEntrySlice = createSlice({
       const eid = state.character.eidolons.find((e) => e.id === action.payload.eidolonId);
       if (eid) {
         eid.name = action.payload.name;
-        state.isDirty = true;
+        setDirty(state);
       }
     },
 
@@ -2133,7 +2151,7 @@ const characterEntrySlice = createSlice({
         const toRemove = new Set(action.payload.removeEvolutionInstanceIds);
         eid.selectedEvolutions = eid.selectedEvolutions.filter((s) => !toRemove.has(s.instanceId));
       }
-      state.isDirty = true;
+      setDirty(state);
     },
 
     setEidolonSubtype(
@@ -2154,7 +2172,7 @@ const characterEntrySlice = createSlice({
         const toRemove = new Set(action.payload.removeEvolutionInstanceIds);
         eid.selectedEvolutions = eid.selectedEvolutions.filter((s) => !toRemove.has(s.instanceId));
       }
-      state.isDirty = true;
+      setDirty(state);
     },
 
     addSelectedEvolution(
@@ -2177,7 +2195,7 @@ const characterEntrySlice = createSlice({
         evolutionId: action.payload.evolutionId,
         metadata: action.payload.metadata,
       });
-      state.isDirty = true;
+      setDirty(state);
     },
 
     removeSelectedEvolution(
@@ -2206,7 +2224,7 @@ const characterEntrySlice = createSlice({
       const sel = eid.selectedEvolutions.find((s) => s.instanceId === action.payload.instanceId);
       if (sel) {
         sel.metadata = action.payload.metadata;
-        state.isDirty = true;
+        setDirty(state);
       }
     },
 
@@ -2223,7 +2241,7 @@ const characterEntrySlice = createSlice({
       } else {
         eid.poolOverride = { value: action.payload.value, note: action.payload.note };
       }
-      state.isDirty = true;
+      setDirty(state);
     },
 
     // ---- Broodmaster shared evolutions (live on the DraftClassEntry) ----
@@ -2247,7 +2265,7 @@ const characterEntrySlice = createSlice({
         evolutionId: action.payload.evolutionId,
         metadata: action.payload.metadata,
       });
-      state.isDirty = true;
+      setDirty(state);
     },
 
     removeBroodmasterShared(
@@ -2276,7 +2294,7 @@ const characterEntrySlice = createSlice({
       // game-wide ceiling so it remains valid for both abilities without knowing
       // which one the summoner has.
       eid.aspectTransfer.divertedPoints = Math.min(6, Math.max(0, action.payload.divertedPoints));
-      state.isDirty = true;
+      setDirty(state);
     },
 
     addSummonerAspectEvolution(
@@ -2298,7 +2316,7 @@ const characterEntrySlice = createSlice({
         evolutionId: action.payload.evolutionId,
         metadata: action.payload.metadata,
       });
-      state.isDirty = true;
+      setDirty(state);
     },
 
     removeSummonerAspectEvolution(
@@ -2318,13 +2336,13 @@ const characterEntrySlice = createSlice({
 
     setNotes(state, action: PayloadAction<string>) {
       state.character.info.notes = action.payload;
-      state.isDirty = true;
+      setDirty(state);
     },
 
     // Legacy aliases — kept so existing callers compile unchanged
     setCharacterNotes(state, action: PayloadAction<string>) {
       state.character.info.notes = action.payload;
-      state.isDirty = true;
+      setDirty(state);
     },
   },
 });

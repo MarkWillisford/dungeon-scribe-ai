@@ -9,7 +9,7 @@ export const saveCharacter = createAsyncThunk<
   void,
   { state: RootState; rejectValue: string }
 >('characterEntry/save', async (_, { dispatch, getState, rejectWithValue }) => {
-  const { character, mode, originalCharacterId } = getState().characterEntry;
+  const { character, mode, originalCharacterId, dirtyGeneration } = getState().characterEntry;
   const userId = getState().auth.user?.uid;
   if (!userId) return rejectWithValue('Not authenticated');
 
@@ -45,7 +45,7 @@ export const saveCharacter = createAsyncThunk<
     // just written so the next save updates rather than copies (#355), and mark
     // it clean so the UI stops reporting unsaved changes.
     if (savedCharacterId) {
-      dispatch(markSaved({ characterId: savedCharacterId }));
+      dispatch(markSaved({ characterId: savedCharacterId, savedAtGeneration: dirtyGeneration }));
     }
     dispatch(setSaving(false));
     return saved;

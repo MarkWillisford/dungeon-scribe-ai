@@ -4794,14 +4794,20 @@ describe('characterEntrySlice — flaws', () => {
   // draft, or every later save writes another copy.
   describe('markSaved', () => {
     it('records the Firestore document ID the save wrote', () => {
-      const state = reducer(makeInitialState(), markSaved({ characterId: 'firestore-doc-1' }));
+      const state = reducer(
+        makeInitialState(),
+        markSaved({ characterId: 'firestore-doc-1', savedAtGeneration: 0 }),
+      );
       expect(state.originalCharacterId).toBe('firestore-doc-1');
     });
 
     it("flips a new session to 'edit' so later saves update in place", () => {
       const initial = makeInitialState();
       expect(initial.mode).toBe('new');
-      const state = reducer(initial, markSaved({ characterId: 'firestore-doc-1' }));
+      const state = reducer(
+        initial,
+        markSaved({ characterId: 'firestore-doc-1', savedAtGeneration: 0 }),
+      );
       expect(state.mode).toBe('edit');
     });
 
@@ -4811,36 +4817,65 @@ describe('characterEntrySlice — flaws', () => {
         loadCharacter({ character: makeInitialState().character, mode: 'import' }),
       );
       expect(state.originalCharacterId).toBeNull();
-      state = reducer(state, markSaved({ characterId: 'firestore-doc-2' }));
+      state = reducer(state, markSaved({ characterId: 'firestore-doc-2', savedAtGeneration: 0 }));
       expect(state.mode).toBe('edit');
       expect(state.originalCharacterId).toBe('firestore-doc-2');
     });
 
-    it('marks the session clean so the UI stops reporting unsaved changes', () => {
+    it('marks the session clean when no edits arrived after the save snapshot', () => {
+      // dirtyGeneration advances to 1 when the edit is made; the save captures
+      // that same value as savedAtGeneration, so markSaved can safely clear dirty.
       let state = reducer(makeInitialState(), markDirty());
       expect(state.isDirty).toBe(true);
-      state = reducer(state, markSaved({ characterId: 'firestore-doc-1' }));
+      expect(state.dirtyGeneration).toBe(1);
+      state = reducer(state, markSaved({ characterId: 'firestore-doc-1', savedAtGeneration: 1 }));
       expect(state.isDirty).toBe(false);
+    });
+
+    it('leaves the session dirty when a change arrived after the save snapshot was taken', () => {
+      // Regression for #457 — a change made while a save is in flight must not
+      // be silently lost when markSaved fires.
+      let state = reducer(makeInitialState(), markDirty()); // generation → 1, save snapshot
+      state = reducer(state, markDirty()); // generation → 2, in-flight change
+      // Save completes with the snapshot taken at generation 1.
+      state = reducer(state, markSaved({ characterId: 'firestore-doc-1', savedAtGeneration: 1 }));
+      // The second edit is not in the saved document — session must stay dirty.
+      expect(state.isDirty).toBe(true);
     });
 
     it('clears a stale saveError from an earlier failed attempt', () => {
       let state = reducer(makeInitialState(), setSaveError('Network error'));
       expect(state.saveError).toBe('Network error');
-      state = reducer(state, markSaved({ characterId: 'firestore-doc-1' }));
+      state = reducer(state, markSaved({ characterId: 'firestore-doc-1', savedAtGeneration: 0 }));
+      expect(state.saveError).toBeNull();
+    });
+
+    it('clears saveError even when a concurrent change kept the session dirty', () => {
+      let state = reducer(makeInitialState(), markDirty()); // generation → 1
+      state = reducer(state, setSaveError('Network error'));
+      state = reducer(state, markDirty()); // generation → 2, in-flight change
+      state = reducer(state, markSaved({ characterId: 'firestore-doc-1', savedAtGeneration: 1 }));
+      expect(state.isDirty).toBe(true);
       expect(state.saveError).toBeNull();
     });
 
     it('is idempotent — re-binding an already-bound session changes nothing', () => {
-      let state = reducer(makeInitialState(), markSaved({ characterId: 'firestore-doc-1' }));
+      let state = reducer(
+        makeInitialState(),
+        markSaved({ characterId: 'firestore-doc-1', savedAtGeneration: 0 }),
+      );
       const first = { ...state };
-      state = reducer(state, markSaved({ characterId: 'firestore-doc-1' }));
+      state = reducer(state, markSaved({ characterId: 'firestore-doc-1', savedAtGeneration: 0 }));
       expect(state.originalCharacterId).toBe(first.originalCharacterId);
       expect(state.mode).toBe(first.mode);
       expect(state.isDirty).toBe(first.isDirty);
     });
 
     it('resetDraft clears the binding so a new draft does not overwrite it', () => {
-      let state = reducer(makeInitialState(), markSaved({ characterId: 'firestore-doc-1' }));
+      let state = reducer(
+        makeInitialState(),
+        markSaved({ characterId: 'firestore-doc-1', savedAtGeneration: 0 }),
+      );
       state = reducer(state, resetDraft());
       expect(state.originalCharacterId).toBeNull();
       expect(state.mode).toBe('new');
