@@ -450,6 +450,10 @@ async function processIssue(issue: GitHubIssue, baseBranch = 'main'): Promise<vo
     if (hasOpenPR) {
       // An open PR exists — fetch origin and reset the local branch to match the
       // remote, preserving commits pushed by babysit or the owner.
+      // HEAD is already at the base ref from the earlier checkout (lines ~399-408);
+      // git branch -f only moves the ref and does not affect HEAD, so no explicit
+      // checkout is needed here (unlike the rebase paths below that check out <branch>
+      // into the working tree and must return HEAD to the base ref afterwards).
       git(['fetch', 'origin', branch], { stdio: 'pipe' });
       git(['branch', '-f', branch, `origin/${branch}`], { stdio: 'pipe' });
       console.log(`${branch} has an open PR — reset local branch to origin/${branch}.`);

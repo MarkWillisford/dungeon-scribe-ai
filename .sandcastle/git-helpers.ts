@@ -3,7 +3,8 @@ import { execSync } from 'node:child_process';
 /**
  * Returns true if there is an open, non-conflicting GitHub PR whose head branch
  * is `sandcastle/issue-<issueNumber>`. Used by processIssue to decide whether
- * to start from the remote PR branch instead of rebasing onto the base branch.
+ * to start from the remote PR branch instead of rebasing onto the base branch
+ * (which is `main` for direct issues, or a parent PR branch for downstream work).
  *
  * Returns false when no PR exists, or when the only open PR is CONFLICTING
  * (the conflict-watcher re-queued this issue for rebase resolution).
