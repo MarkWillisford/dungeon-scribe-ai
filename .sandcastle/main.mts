@@ -438,7 +438,16 @@ async function processIssue(issue: GitHubIssue, baseBranch = 'main'): Promise<vo
     // Branch doesn't exist yet — createSandbox will create it from current HEAD.
   }
   if (branchExists) {
-    if (findOpenPR(issueNumber)) {
+    let hasOpenPR: boolean;
+    try {
+      hasOpenPR = findOpenPR(issueNumber);
+    } catch {
+      // gh CLI unavailable or failed — assume an open PR exists to avoid
+      // resetting a PR branch to main due to a transient failure.
+      console.warn(`findOpenPR failed for issue #${issueNumber} — assuming open PR, skipping rebase.`);
+      hasOpenPR = true;
+    }
+    if (hasOpenPR) {
       // An open PR exists — fetch origin and reset the local branch to match the
       // remote, preserving commits pushed by babysit or the owner.
       git(['fetch', 'origin', branch], { stdio: 'pipe' });
