@@ -261,7 +261,9 @@ export class FirebaseCharacterService {
       // Features intentionally removed by an applied archetype must not be
       // re-injected from the class doc — that would undo the archetype on load.
       const archetypeReplacedNames = new Set(
-        (cls.archetypes ?? []).flatMap((a) => a.replacedFeatures).map((r) => parseFeatureRef(r).root),
+        (cls.archetypes ?? [])
+          .flatMap((a) => a.replacedFeatures)
+          .map((r) => parseFeatureRef(r).root),
       );
       const missingFeatures = (firestoreFeatures ?? [])
         .filter((f) => f.level <= cls.level)
