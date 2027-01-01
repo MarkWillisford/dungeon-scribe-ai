@@ -440,6 +440,50 @@ describe('unrecognised restriction guard', () => {
   });
 });
 
+// ---- Leading-restriction guard (issue #394 must-fix 452.5) -----------------
+
+describe('leading-restriction guard (452.5)', () => {
+  it('attaches an armor_type condition when the restriction clause precedes the bonus', () => {
+    // "While wearing light armor or no armor" appears before the bonus target.
+    // afterText is "." — the condition must be read from the start of the description.
+    const feature = flatFeature(
+      'While wearing light armor or no armor, the swashbuckler gains a +1 dodge bonus to AC.',
+      'Swashbuckler AC',
+    );
+    const effects = ClassFeatureEffectGenerator.generateEffects(feature, 'Swashbuckler');
+    expect(effects).toHaveLength(1);
+    expect(effects[0].target).toBe('ac.dodge');
+    expect(effects[0].condition).toEqual({
+      type: 'armor_type',
+      params: { maxArmor: 'light' },
+      description: 'while wearing light armor or no armor',
+    });
+  });
+
+  it('yields nothing for "in dim light" (unrecognized mid-sentence restriction)', () => {
+    // extractBonusCondition treats "in" as a condition keyword but
+    // hasUnrecognizedRestriction previously did not — the bonus was emitted
+    // unconditional. The restriction is unrecognized so the bonus must be dropped.
+    const feature = flatFeature(
+      'The character gains a +2 bonus on Perception checks in dim light.',
+      'Low-light Awareness',
+    );
+    const effects = ClassFeatureEffectGenerator.generateEffects(feature, 'Rogue');
+    expect(effects).toHaveLength(0);
+  });
+
+  it('yields nothing when a leading clause is an unparseable restriction', () => {
+    // "When raging" is a leading restriction extractCondition cannot parse.
+    // The bonus must be dropped rather than emitted unconditional.
+    const feature = flatFeature(
+      'When raging, the barbarian gains a +2 bonus on Will saves.',
+      'Rage Will',
+    );
+    const effects = ClassFeatureEffectGenerator.generateEffects(feature, 'Barbarian');
+    expect(effects).toHaveLength(0);
+  });
+});
+
 // ---- TARGET_MAP / pipeline synchronisation (issue #394 must-fix 452.3) -----
 
 describe('TARGET_MAP and AC_BONUS_TYPE_TO_TARGET are in sync with the pipeline', () => {

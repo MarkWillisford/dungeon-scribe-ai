@@ -411,9 +411,15 @@ export class ClassFeatureEffectGenerator {
     // "against X" always signals an unrecognized restriction (against fear, disease, etc.).
     // extractCondition has no handler for "against" phrases.
     if (/^against\b/i.test(afterText)) return true;
-    // "while / when / if / during" may signal a restriction. Only recognized
+    // "in X" / "while / when / if / during" may signal a restriction. Only recognized
     // when extractCondition can parse the full description into an EffectCondition.
-    if (/^(?:while|when|if|during)\b/i.test(afterText)) {
+    if (/^(?:in|while|when|if|during)\b/i.test(afterText)) {
+      return this.extractCondition(description) === null;
+    }
+    // Leading-clause restriction: the description itself begins with a condition keyword.
+    // If extractCondition cannot parse it, the restriction is unrecognized and the bonus
+    // must be dropped rather than emitted unconditionally.
+    if (/^(?:while|when|if|during|in)\b/i.test(description)) {
       return this.extractCondition(description) === null;
     }
     return false;
@@ -434,6 +440,12 @@ export class ClassFeatureEffectGenerator {
     description: string,
   ): EffectCondition | null {
     if (/^(?:while|when|if|during|in)\b/i.test(afterText)) {
+      return this.extractCondition(description);
+    }
+    // Leading-clause condition: the description begins with a recognizable condition
+    // phrase that governs all bonuses it contains. hasUnrecognizedRestriction already
+    // confirmed extractCondition returns non-null for this description.
+    if (/^(?:while|when|if|during|in)\b/i.test(description)) {
       return this.extractCondition(description);
     }
     return null;
