@@ -104,6 +104,7 @@ export interface EffectCondition {
     | 'range'
     | 'target_type'
     | 'armor_type'
+    | 'carried_load'
     | 'custom';
   params: Record<string, string | number | boolean>;
   description: string;
@@ -290,6 +291,9 @@ export interface Effect {
   verificationStatus?: VerificationStatus;
 
   condition?: EffectCondition;
+  // Multiple conditions combined with AND logic. All must pass for the effect to apply.
+  // Use when an effect requires more than one independent condition (e.g. Fleet: light armor AND light load).
+  conditions?: EffectCondition[];
   duration?: EffectDuration;
   activation?: EffectActivation;
 }

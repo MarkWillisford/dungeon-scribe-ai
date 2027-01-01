@@ -1157,6 +1157,103 @@ describe('ModifierPipelineService', () => {
     });
   });
 
+  describe('conditions array — multi-condition AND gating', () => {
+    const fleetFeature = {
+      name: 'Fleet',
+      description: '+5 ft speed in light armor and light load',
+      level: 1,
+      effects: [
+        {
+          type: 'bonus' as const,
+          bonusType: BonusType.UNTYPED,
+          target: 'speed.base' as const,
+          value: 5,
+          source: 'Fleet',
+          conditions: [
+            {
+              type: 'armor_type' as const,
+              params: { maxArmor: 'light' },
+              description: 'While wearing light or no armor',
+            },
+            {
+              type: 'carried_load' as const,
+              params: { maxLoad: 'light' },
+              description: 'While carrying at most a light load',
+            },
+          ],
+        },
+      ],
+    };
+
+    test('applies when both conditions pass (unarmored, light load)', async () => {
+      const baseline = await createTestCharacter();
+      baseline.equipment.armor = [];
+      baseline.equipment.encumbranceLevel = undefined;
+      const baseSpeed = ModifierPipelineService.recalculate(baseline).combatStats.movement.current;
+
+      const char = await createTestCharacter();
+      char.equipment.armor = [];
+      char.equipment.encumbranceLevel = undefined;
+      char.classes.classes[0].classFeatures.push(fleetFeature);
+
+      const result = ModifierPipelineService.recalculate(char);
+      expect(result.combatStats.movement.current).toBe(baseSpeed + 5);
+    });
+
+    test('does not apply when armor condition fails (medium armor)', async () => {
+      const mediumArmor = [
+        {
+          acBonus: 5,
+          enhancement: 0,
+          equipped: true,
+          type: 'medium',
+          name: 'Chainmail',
+        } as unknown as Awaited<ReturnType<typeof createTestCharacter>>['equipment']['armor'][0],
+      ];
+
+      const baseline = await createTestCharacter();
+      baseline.equipment.armor = mediumArmor;
+      baseline.equipment.encumbranceLevel = undefined;
+      const baseSpeed = ModifierPipelineService.recalculate(baseline).combatStats.movement.current;
+
+      const char = await createTestCharacter();
+      char.equipment.armor = mediumArmor;
+      char.equipment.encumbranceLevel = undefined;
+      char.classes.classes[0].classFeatures.push(fleetFeature);
+
+      const result = ModifierPipelineService.recalculate(char);
+      expect(result.combatStats.movement.current).toBe(baseSpeed);
+    });
+
+    test('does not apply when load condition fails (medium load)', async () => {
+      const { EncumbranceLevel } = await import('@/types/equipment');
+
+      const baseline = await createTestCharacter();
+      baseline.equipment.armor = [];
+      baseline.equipment.encumbranceLevel = EncumbranceLevel.MEDIUM;
+      const baseSpeed = ModifierPipelineService.recalculate(baseline).combatStats.movement.current;
+
+      const char = await createTestCharacter();
+      char.equipment.armor = [];
+      char.equipment.encumbranceLevel = EncumbranceLevel.MEDIUM;
+      char.classes.classes[0].classFeatures.push(fleetFeature);
+
+      const result = ModifierPipelineService.recalculate(char);
+      expect(result.combatStats.movement.current).toBe(baseSpeed);
+    });
+
+    test('conditional flag is true when conditions array is present', async () => {
+      const char = await createTestCharacter();
+      char.equipment.armor = [];
+      char.equipment.encumbranceLevel = undefined;
+      char.classes.classes[0].classFeatures.push(fleetFeature);
+
+      const breakdown = ModifierPipelineService.getBreakdown(char, 'speed.base');
+      const fleetEntry = breakdown.bonuses.find((b) => b.source === 'Fleet');
+      expect(fleetEntry?.conditional).toBe(true);
+    });
+  });
+
   describe('flaw effects', () => {
     const meleeFlawDef: FlawDefinition = {
       id: 'melee_penalty_flaw',

@@ -4,6 +4,7 @@ import { GameDataService } from '@services/GameDataService';
 import { StaticGameDataConnector } from '@services/StaticGameDataConnector';
 import { Size, Alignment } from '@/types/base';
 import type { EffectCondition } from '@/types/base';
+import { EncumbranceLevel } from '@/types/equipment';
 import type { Character } from '@/types';
 import type { Race } from '@/types/race';
 import { AbilityScoreMethod } from '@/types/character';
@@ -47,6 +48,13 @@ function withEquippedArmor(char: Character, type: 'light' | 'medium' | 'heavy'):
 function withNoArmor(char: Character): Character {
   const c = JSON.parse(JSON.stringify(char)) as Character;
   c.equipment.armor = [];
+  return c;
+}
+
+function withEncumbranceLevel(char: Character, level: EncumbranceLevel | undefined): Character {
+  const c = JSON.parse(JSON.stringify(char)) as Character;
+  c.equipment.encumbranceSettings = { ...c.equipment.encumbranceSettings, enabled: true };
+  c.equipment.encumbranceLevel = level;
   return c;
 }
 
@@ -120,6 +128,76 @@ describe('ConditionEvaluatorService', () => {
           params: { maxArmor: 'ligth' },
           description: 'Typo in maxArmor',
         };
+        expect(ConditionEvaluatorService.evaluate(condition, char)).toBe(false);
+      });
+    });
+
+    describe('carried_load condition', () => {
+      const lightOnlyLoadCondition: EffectCondition = {
+        type: 'carried_load',
+        params: { maxLoad: 'light' },
+        description: 'While carrying at most a light load',
+      };
+
+      test('applies when encumbrance is not tracked (level undefined)', async () => {
+        const char = withEncumbranceLevel(await createTestCharacter(), undefined);
+        expect(ConditionEvaluatorService.evaluate(lightOnlyLoadCondition, char)).toBe(true);
+      });
+
+      test('applies when carrying a light load', async () => {
+        const char = withEncumbranceLevel(await createTestCharacter(), EncumbranceLevel.LIGHT);
+        expect(ConditionEvaluatorService.evaluate(lightOnlyLoadCondition, char)).toBe(true);
+      });
+
+      test('does not apply when carrying a medium load', async () => {
+        const char = withEncumbranceLevel(await createTestCharacter(), EncumbranceLevel.MEDIUM);
+        expect(ConditionEvaluatorService.evaluate(lightOnlyLoadCondition, char)).toBe(false);
+      });
+
+      test('does not apply when carrying a heavy load', async () => {
+        const char = withEncumbranceLevel(await createTestCharacter(), EncumbranceLevel.HEAVY);
+        expect(ConditionEvaluatorService.evaluate(lightOnlyLoadCondition, char)).toBe(false);
+      });
+
+      test('does not apply when overloaded', async () => {
+        const char = withEncumbranceLevel(await createTestCharacter(), EncumbranceLevel.OVERLOADED);
+        expect(ConditionEvaluatorService.evaluate(lightOnlyLoadCondition, char)).toBe(false);
+      });
+
+      test('maxLoad medium allows light and medium but not heavy', async () => {
+        const condition: EffectCondition = {
+          type: 'carried_load',
+          params: { maxLoad: 'medium' },
+          description: 'While carrying at most a medium load',
+        };
+        const char = await createTestCharacter();
+        expect(
+          ConditionEvaluatorService.evaluate(
+            condition,
+            withEncumbranceLevel(char, EncumbranceLevel.LIGHT),
+          ),
+        ).toBe(true);
+        expect(
+          ConditionEvaluatorService.evaluate(
+            condition,
+            withEncumbranceLevel(char, EncumbranceLevel.MEDIUM),
+          ),
+        ).toBe(true);
+        expect(
+          ConditionEvaluatorService.evaluate(
+            condition,
+            withEncumbranceLevel(char, EncumbranceLevel.HEAVY),
+          ),
+        ).toBe(false);
+      });
+
+      test('unrecognised maxLoad value rejects the condition', async () => {
+        const condition: EffectCondition = {
+          type: 'carried_load',
+          params: { maxLoad: 'ultralight' },
+          description: 'Typo in maxLoad',
+        };
+        const char = withEncumbranceLevel(await createTestCharacter(), EncumbranceLevel.LIGHT);
         expect(ConditionEvaluatorService.evaluate(condition, char)).toBe(false);
       });
     });
