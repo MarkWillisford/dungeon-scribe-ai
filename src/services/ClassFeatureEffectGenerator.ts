@@ -146,33 +146,20 @@ export class ClassFeatureEffectGenerator {
     const bonuses = this.extractBonuses(description);
     if (bonuses.length === 0) return [];
 
-    // Multi-bonus + unattributed scaling: emit nothing. When multiple bonuses
-    // appear in one description and a scaling clause is present, we cannot
-    // determine which bonus it applies to from prose alone. Emitting flat values
-    // for all bonuses would silently under-report at higher levels, which is
-    // exactly the class of error needs_review is meant to prevent — so we return
-    // nothing and leave attribution to the reviewer.
-    if (bonuses.length > 1 && this.extractLevelScaling(description) !== null) {
-      return [];
-    }
-
-    // Only apply level-scaling when exactly one bonus is present. If multiple
-    // bonuses are described, a single scaling clause ("this bonus increases…")
-    // likely applies to only one of them, and we cannot determine which one
-    // reliably from prose alone. Falling back to flat values for all bonuses in
-    // multi-bonus features is safer — the needs_review flag ensures review.
+    // Only apply level-scaling when exactly one bonus is present. For multi-bonus
+    // descriptions the scaling clause cannot be reliably attributed to a specific
+    // bonus from prose alone. Flat base values are emitted instead; the
+    // unattributed scaling note is recorded as a custom condition so reviewers see it.
     const scaling = bonuses.length === 1 ? this.extractLevelScaling(description) : null;
+    // When multiple bonuses are present and a scaling clause exists, capture its
+    // text so it can be attached as a custom condition to each emitted effect.
+    const scalingClause = bonuses.length > 1 ? this.extractLevelScalingClause(description) : null;
 
     const effects: Effect[] = [];
 
     for (const bonus of bonuses) {
       const target = this.mapTarget(bonus.rawTarget, bonus.bonusType);
       if (!target) continue;
-
-      // Drop bonuses whose restriction the condition extractor cannot parse.
-      // Emitting an unconditional effect when the rule restricts it would make
-      // the sheet wrong — return nothing instead (the no-bonus golden case).
-      if (this.hasUnrecognizedRestriction(bonus.afterText, description)) continue;
 
       const value = scaling
         ? this.buildFormula(bonus.baseValue, scaling, classVar)
@@ -187,13 +174,28 @@ export class ClassFeatureEffectGenerator {
         verificationStatus: 'needs_review',
       };
 
-      // Attribute the condition to this specific bonus by reading its afterText.
-      // A restriction phrase at the start of afterText belongs to this bonus; a
-      // restriction elsewhere in the description does not. This allows multi-bonus
-      // descriptions to carry per-bonus conditions rather than losing them all.
-      const bonusCondition = this.extractBonusCondition(bonus.afterText, description);
-      if (bonusCondition) {
-        effect.condition = bonusCondition;
+      // Determine the condition for this bonus. Unrecognized restrictions become
+      // custom conditions so the reviewer sees the exact clause rather than losing
+      // the bonus entirely. Recognized conditions (armor_type) are attached as-is.
+      // Unattributed scaling in multi-bonus descriptions is recorded as a fallback.
+      const restrictionText = this.extractUnrecognizedRestrictionText(bonus.afterText, description);
+      if (restrictionText !== null) {
+        effect.condition = {
+          type: 'custom',
+          params: { text: restrictionText },
+          description: restrictionText,
+        };
+      } else {
+        const bonusCondition = this.extractBonusCondition(bonus.afterText, description);
+        if (bonusCondition !== null) {
+          effect.condition = bonusCondition;
+        } else if (scalingClause !== null) {
+          effect.condition = {
+            type: 'custom',
+            params: { text: scalingClause },
+            description: scalingClause,
+          };
+        }
       }
 
       effects.push(effect);
@@ -229,10 +231,10 @@ export class ClassFeatureEffectGenerator {
       const bonusType = typeWord
         ? (BONUS_TYPE_KEYWORDS[typeWord] ?? BonusType.UNTYPED)
         : BonusType.UNTYPED;
-      // Capture afterText so restriction detection (hasUnrecognizedRestriction) works
-      // for combined-target descriptions like "+1 bonus on attack and damage rolls
-      // against evil outsiders". Without this, 'against evil outsiders' is invisible
-      // to the per-bonus check and both effects emit unconditional.
+      // Capture afterText so restriction detection works for combined-target
+      // descriptions like "+1 bonus on attack and damage rolls against evil
+      // outsiders". Without this, the restriction clause is invisible to the
+      // per-bonus check and both effects would emit unconditional.
       const combinedAfterText = description.slice(cm.index + cm[0].length).trimStart();
       results.push({
         baseValue,
@@ -273,8 +275,8 @@ export class ClassFeatureEffectGenerator {
 
       const rawTarget = match[3].trim().toLowerCase();
       // Capture the text that immediately follows the target capture (the stop
-      // word and everything after it). Used by hasUnrecognizedRestriction to
-      // detect restriction phrases the condition extractor cannot parse.
+      // word and everything after it). Used by extractUnrecognizedRestrictionText
+      // to detect restriction phrases the condition extractor cannot parse.
       const afterText = description.slice(match.index + match[0].length).trimStart();
       results.push({ baseValue, bonusType, rawTarget, afterText });
     }
@@ -396,44 +398,63 @@ export class ClassFeatureEffectGenerator {
   // ---- Restriction detection ----
 
   /**
-   * Returns true when the text after a captured target indicates a restriction
-   * that extractCondition cannot parse. In that case the bonus must be dropped
-   * rather than emitted unconditionally — an incorrect unconditional effect is
-   * worse than no effect (it silently inflates the character sheet).
+   * Returns the restriction clause text when afterText or the description indicates
+   * a restriction that extractCondition cannot parse. Returns null when no
+   * unrecognized restriction is present.
    *
-   * @param afterText  The text immediately following the captured target in the
-   *                   description (the stop word and everything after it).
-   * @param description The full feature description, passed to extractCondition
-   *                   so that recognised conditions (armor-type phrases) are
-   *                   correctly allowed through.
+   * @param afterText   Text immediately following the captured target.
+   * @param description The full feature description.
    */
-  private static hasUnrecognizedRestriction(afterText: string, description: string): boolean {
-    // "against X" always signals an unrecognized restriction (against fear, disease, etc.).
-    // extractCondition has no handler for "against" phrases.
-    if (/^against\b/i.test(afterText)) return true;
-    // "in X" / "while / when / if / during" may signal a restriction. Only recognized
-    // when extractCondition can parse the full description into an EffectCondition.
+  private static extractUnrecognizedRestrictionText(
+    afterText: string,
+    description: string,
+  ): string | null {
+    // "against X" always signals an unrecognized restriction.
+    if (/^against\b/i.test(afterText)) {
+      const clause = afterText.replace(/\s+and\s+(?:a|also)\s.*/i, '').split(/[,;.]/)[0];
+      return clause.trim();
+    }
+    // "in/while/when/if/during X" clause after bonus, when not parseable as armor_type.
     if (/^(?:in|while|when|if|during)\b/i.test(afterText)) {
-      return this.extractCondition(description) === null;
+      if (this.extractCondition(description) === null) {
+        const clause = afterText.replace(/\s+and\s+(?:a|also)\s.*/i, '').split(/[,;.]/)[0];
+        return clause.trim();
+      }
     }
-    // Leading-clause restriction: the description itself begins with a condition keyword.
-    // If extractCondition cannot parse it, the restriction is unrecognized and the bonus
-    // must be dropped rather than emitted unconditionally.
+    // Leading-clause restriction at the start of description.
     if (/^(?:while|when|if|during|in)\b/i.test(description)) {
-      return this.extractCondition(description) === null;
+      if (this.extractCondition(description) === null) {
+        const m = description.match(/^([^,;]+)/);
+        return m ? m[1].trim() : description.split(/[,;]/)[0].trim();
+      }
     }
-    return false;
+    return null;
+  }
+
+  /**
+   * Returns the text of the level-scaling clause in the description, or null
+   * if no scaling clause is present.
+   */
+  private static extractLevelScalingClause(description: string): string | null {
+    if (this.extractLevelScaling(description) === null) return null;
+    const sentences = description.split(/[.;]/);
+    for (const s of sentences) {
+      if (/increases?\s+by/i.test(s)) {
+        return s.trim();
+      }
+    }
+    const m = description.match(/increases?\s+by\s+[^.;]+/i);
+    return m ? m[0].trim() : null;
   }
 
   /**
    * Returns the EffectCondition for a specific bonus, or null if the bonus has
-   * no attributed condition. Called only after hasUnrecognizedRestriction has
-   * confirmed the bonus should not be dropped.
+   * no attributed condition. Called only after extractUnrecognizedRestrictionText
+   * has returned null for this bonus.
    *
    * A condition is attributed to this bonus when its afterText begins with a
    * recognizable condition keyword (while / when / if / during). At that point
-   * extractCondition is guaranteed to return non-null (hasUnrecognizedRestriction
-   * already returned false, which means it succeeded).
+   * extractCondition is guaranteed to return non-null.
    */
   private static extractBonusCondition(
     afterText: string,
@@ -443,8 +464,7 @@ export class ClassFeatureEffectGenerator {
       return this.extractCondition(description);
     }
     // Leading-clause condition: the description begins with a recognizable condition
-    // phrase that governs all bonuses it contains. hasUnrecognizedRestriction already
-    // confirmed extractCondition returns non-null for this description.
+    // phrase that governs all bonuses it contains.
     if (/^(?:while|when|if|during|in)\b/i.test(description)) {
       return this.extractCondition(description);
     }

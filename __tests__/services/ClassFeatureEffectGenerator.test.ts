@@ -220,15 +220,22 @@ describe('Phase 2 — level-scaling formula', () => {
     expect(effects[0].value).toBe('1 + floor((fighterLevel - 2) / 4)');
   });
 
-  it('yields nothing when the bonus has an unrecognised restriction ("against fear")', () => {
+  it('emits bonus with custom condition when the bonus has an unrecognised restriction ("against fear")', () => {
     // The original Bravery description has "against fear" — an unrecognised restriction.
-    // Emitting an unconditional save.will effect would be incorrect; return nothing instead.
+    // The bonus is emitted with the restriction as a custom condition for human review.
     const feature = flatFeature(
       'Starting at 2nd level, a fighter gains a +1 bonus on Will saves against fear. This bonus increases by +1 for every four levels beyond 2nd.',
       'Bravery',
     );
     const effects = ClassFeatureEffectGenerator.generateEffects(feature, 'Fighter');
-    expect(effects).toHaveLength(0);
+    expect(effects).toHaveLength(1);
+    expect(effects[0].target).toBe('save.will');
+    expect(effects[0].value).toBe('1 + floor((fighterLevel - 2) / 4)');
+    expect(effects[0].condition).toEqual({
+      type: 'custom',
+      params: { text: 'against fear' },
+      description: 'against fear',
+    });
   });
 
   it('builds the formula when the step is expressed as a digit', () => {
@@ -311,10 +318,9 @@ describe('Phase 3 — conditional bonuses', () => {
 // ---- Multi-bonus safety (issue #394 fix B) ----------------------------------
 
 describe('multi-bonus features', () => {
-  it('when two bonuses are present and there is an unattributed scaling clause, yields nothing', () => {
-    // The scaling clause "this bonus increases" likely refers to only one of the two
-    // bonuses. Emitting flat values for all would silently under-report at higher
-    // levels — a guess that is worse than no proposal. Return nothing instead.
+  it('when two bonuses are present with an unattributed scaling clause, emits both at base values with scaling noted as custom condition', () => {
+    // Attribution is unresolvable from prose alone; emit flat base values and attach
+    // the scaling clause as a custom condition so reviewers see it immediately.
     const feature = flatFeature(
       'At 1st level, the fighter gains a +1 morale bonus on Will saves. ' +
         'This bonus increases by 1 for every 4 levels beyond 1st. ' +
@@ -322,7 +328,23 @@ describe('multi-bonus features', () => {
       'Dual Benefit',
     );
     const effects = ClassFeatureEffectGenerator.generateEffects(feature, 'Fighter');
-    expect(effects).toHaveLength(0);
+    expect(effects).toHaveLength(2);
+    const willEffect = effects.find((e) => e.target === 'save.will');
+    const acEffect = effects.find((e) => e.target === 'ac.dodge');
+    expect(willEffect).toBeDefined();
+    expect(acEffect).toBeDefined();
+    expect(willEffect?.value).toBe(1);
+    expect(acEffect?.value).toBe(2);
+    expect(willEffect?.condition).toEqual({
+      type: 'custom',
+      params: { text: 'This bonus increases by 1 for every 4 levels beyond 1st' },
+      description: 'This bonus increases by 1 for every 4 levels beyond 1st',
+    });
+    expect(acEffect?.condition).toEqual({
+      type: 'custom',
+      params: { text: 'This bonus increases by 1 for every 4 levels beyond 1st' },
+      description: 'This bonus increases by 1 for every 4 levels beyond 1st',
+    });
   });
 
   it('when two bonuses are present with no scaling clause, both are emitted flat and unconditional', () => {
@@ -344,17 +366,25 @@ describe('multi-bonus features', () => {
     expect(acEffect?.condition).toBeUndefined();
   });
 
-  it('drops a bonus with an unrecognised restriction ("against fear") even in a multi-bonus feature', () => {
-    // The "+1 on saves against fear" bonus has an unrecognised restriction; the
-    // "+2 dodge to AC" bonus has no restriction and is emitted normally.
+  it('emits both bonuses in a multi-bonus feature; restricted bonus carries custom condition', () => {
+    // "+1 on saves against fear" emits with a custom condition; "+2 dodge to AC" is unconditional.
     const feature = flatFeature(
       'The fighter gains a +1 morale bonus on Will saves against fear and a +2 dodge bonus to AC.',
       'Selective Benefit',
     );
     const effects = ClassFeatureEffectGenerator.generateEffects(feature, 'Fighter');
-    expect(effects).toHaveLength(1);
-    expect(effects[0].target).toBe('ac.dodge');
-    expect(effects[0].value).toBe(2);
+    expect(effects).toHaveLength(2);
+    const willEffect = effects.find((e) => e.target === 'save.will');
+    const acEffect = effects.find((e) => e.target === 'ac.dodge');
+    expect(willEffect).toBeDefined();
+    expect(acEffect).toBeDefined();
+    expect(willEffect?.condition).toEqual({
+      type: 'custom',
+      params: { text: 'against fear' },
+      description: 'against fear',
+    });
+    expect(acEffect?.condition).toBeUndefined();
+    expect(acEffect?.value).toBe(2);
   });
 
   it('attaches a condition to the bonus whose afterText names it, leaves the other flat (452.4)', () => {
@@ -380,16 +410,21 @@ describe('multi-bonus features', () => {
     });
   });
 
-  it('drops both attack and damage bonuses when combined target has "against" restriction (452.4)', () => {
-    // The combined pre-pass used to set afterText:"" for both bonuses, making the
-    // "against evil outsiders" restriction invisible to hasUnrecognizedRestriction.
-    // Both effects were emitted unconditional — the pre-fix behaviour this guards against.
+  it('emits attack bonus with custom condition for combined target "against" restriction (452.4)', () => {
+    // attack.all is a pipeline target; damage rolls are not, so only the attack effect is emitted.
+    // The restriction clause is preserved as a custom condition rather than dropping the bonus.
     const feature = flatFeature(
       'The paladin gains a +1 bonus on attack and damage rolls against evil outsiders.',
       'Smite Variant',
     );
     const effects = ClassFeatureEffectGenerator.generateEffects(feature, 'Paladin');
-    expect(effects).toHaveLength(0);
+    expect(effects).toHaveLength(1);
+    expect(effects[0].target).toBe('attack.all');
+    expect(effects[0].condition).toEqual({
+      type: 'custom',
+      params: { text: 'against evil outsiders' },
+      description: 'against evil outsiders',
+    });
   });
 });
 
@@ -421,22 +456,36 @@ describe('verificationStatus: needs_review on all generated effects', () => {
 // ---- Unrecognised restriction guard (issue #394 must-fix 452.2) -------------
 
 describe('unrecognised restriction guard', () => {
-  it('yields nothing for a single bonus followed by "against fear"', () => {
+  it('emits with custom condition for a single bonus followed by "against fear"', () => {
     const feature = flatFeature(
       'The fighter gains a +2 morale bonus on Will saves against fear.',
       'Bravery (restricted)',
     );
     const effects = ClassFeatureEffectGenerator.generateEffects(feature, 'Fighter');
-    expect(effects).toHaveLength(0);
+    expect(effects).toHaveLength(1);
+    expect(effects[0].target).toBe('save.will');
+    expect(effects[0].value).toBe(2);
+    expect(effects[0].condition).toEqual({
+      type: 'custom',
+      params: { text: 'against fear' },
+      description: 'against fear',
+    });
   });
 
-  it('yields nothing for a single bonus followed by "against enchantments"', () => {
+  it('emits with custom condition for a single bonus followed by "against enchantments"', () => {
     const feature = flatFeature(
       'The character gains a +4 bonus on saving throws against enchantments.',
       'Hardy Mind',
     );
     const effects = ClassFeatureEffectGenerator.generateEffects(feature, 'Rogue');
-    expect(effects).toHaveLength(0);
+    expect(effects).toHaveLength(1);
+    expect(effects[0].target).toBe('save.all');
+    expect(effects[0].value).toBe(4);
+    expect(effects[0].condition).toEqual({
+      type: 'custom',
+      params: { text: 'against enchantments' },
+      description: 'against enchantments',
+    });
   });
 });
 
@@ -460,27 +509,39 @@ describe('leading-restriction guard (452.5)', () => {
     });
   });
 
-  it('yields nothing for "in dim light" (unrecognized mid-sentence restriction)', () => {
-    // extractBonusCondition treats "in" as a condition keyword but
-    // hasUnrecognizedRestriction previously did not — the bonus was emitted
-    // unconditional. The restriction is unrecognized so the bonus must be dropped.
+  it('emits with custom condition for "in dim light" (unrecognized mid-sentence restriction)', () => {
+    // The restriction is unrecognized so the bonus is emitted with it as a custom condition.
     const feature = flatFeature(
       'The character gains a +2 bonus on Perception checks in dim light.',
       'Low-light Awareness',
     );
     const effects = ClassFeatureEffectGenerator.generateEffects(feature, 'Rogue');
-    expect(effects).toHaveLength(0);
+    expect(effects).toHaveLength(1);
+    expect(effects[0].target).toBe('skill.perception');
+    expect(effects[0].value).toBe(2);
+    expect(effects[0].condition).toEqual({
+      type: 'custom',
+      params: { text: 'in dim light' },
+      description: 'in dim light',
+    });
   });
 
-  it('yields nothing when a leading clause is an unparseable restriction', () => {
-    // "When raging" is a leading restriction extractCondition cannot parse.
-    // The bonus must be dropped rather than emitted unconditional.
+  it('emits with custom condition when a leading clause is an unparseable restriction', () => {
+    // "When raging" is a leading restriction extractCondition cannot parse;
+    // the bonus is emitted with it as a custom condition rather than dropped.
     const feature = flatFeature(
       'When raging, the barbarian gains a +2 bonus on Will saves.',
       'Rage Will',
     );
     const effects = ClassFeatureEffectGenerator.generateEffects(feature, 'Barbarian');
-    expect(effects).toHaveLength(0);
+    expect(effects).toHaveLength(1);
+    expect(effects[0].target).toBe('save.will');
+    expect(effects[0].value).toBe(2);
+    expect(effects[0].condition).toEqual({
+      type: 'custom',
+      params: { text: 'When raging' },
+      description: 'When raging',
+    });
   });
 });
 
