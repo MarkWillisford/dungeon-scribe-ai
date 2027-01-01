@@ -488,8 +488,6 @@ export class ModifierPipelineService {
       if (effect.duration && effect.duration.remaining <= 0 && effect.duration.type !== 'permanent')
         continue;
 
-      // Skip effects whose condition(s) are not satisfied for this character.
-      // effect.condition (singular) and every entry in effect.conditions are ANDed together.
       if (!ConditionEvaluatorService.evaluate(effect.condition, character)) continue;
       if (effect.conditions?.some((c) => !ConditionEvaluatorService.evaluate(c, character)))
         continue;
