@@ -137,7 +137,7 @@ jobs:
             babysit_output=$(cat "$BABYSIT_EXECUTION_FILE")
           fi
 
-          if echo "$babysit_output" | grep -qiE "max.turns|maximum turns|turn limit|reached.*turn|max_turns_exceeded"; then
+          if echo "$babysit_output" | grep -qiE "max.turns|maximum turns|turn limit|max_turns_exceeded"; then
             echo "::error::babysit-pr agent reached its turn limit (max-turns=80). Not all review threads may have been addressed."
             gh pr comment "$PR_NUMBER" \
               --body "**babysit-pr**: The agent reached its maximum turn limit (80 turns) and stopped. Not all review threads may have been addressed. Re-trigger babysit manually if needed." \
