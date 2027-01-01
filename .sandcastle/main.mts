@@ -28,7 +28,11 @@
 //   - Any other processIssue failure: issue reset to `sandcastle`, loop continues.
 //   - main.mts changed on disk: process restarts itself to pick up new code.
 //   - Stale worktrees from prior crashed runs: removed before processing.
-//   - Rebase conflicts on stale branches: branch reset to main.
+//   - Stale branch with no open PR and rebase conflicts: branch reset to main.
+//   - Stale branch with a non-conflicting open PR: local branch reset to origin/<branch>
+//     (preserves commits pushed by babysit or the owner; no rebase attempted).
+//   - Stale branch with a CONFLICTING open PR: remote tip fetched, then rebase attempted;
+//     on rebase conflict, rebase aborted and error surfaced (branch preserved, not reset).
 //
 // Usage:
 //   npx tsx .sandcastle/main.mts
@@ -40,6 +44,7 @@ import { execSync, execFileSync, spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { readFileSync, appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { findOpenPR, type OpenPRState } from './git-helpers.js';
 
 // ---------------------------------------------------------------------------
 // Token usage logging
@@ -415,9 +420,18 @@ async function processIssue(issue: GitHubIssue, baseBranch = 'main'): Promise<vo
     // No stale worktree — nothing to do.
   }
 
-  // If the branch already exists, rebase it onto the base so the agent doesn't work
-  // on stale code. If the rebase conflicts (e.g. squash-merged commits, or parent
-  // branch was amended after babysit exited), reset the branch to the base and start fresh.
+  // If the branch already exists, bring it up to date before handing it to the agent.
+  //
+  // 'open'        — non-conflicting open PR: fetch remote tip, reset local to FETCH_HEAD.
+  //                 No rebase; a rebase conflict here would otherwise silently discard
+  //                 commits pushed by babysit or the owner.  Fetch failure throws — we
+  //                 cannot satisfy "start from origin" without the remote tip.
+  // 'conflicting' — CONFLICTING PR (re-queued by conflict-watcher): fetch remote tip,
+  //                 then rebase so the conflict can be resolved.  Fetch failure throws for
+  //                 the same reason.  Rebase failure aborts and throws — never reset, because
+  //                 that discards the PR's commits.
+  // 'none'        — no open PR (first run, or pre-PR): rebase onto base. Rebase conflict
+  //                 means the branch was stale, so resetting to base and starting fresh is safe.
   const rebaseTarget = baseBranch !== 'main' ? `origin/${baseBranch}` : 'main';
   let branchExists = false;
   try {
@@ -427,29 +441,82 @@ async function processIssue(issue: GitHubIssue, baseBranch = 'main'): Promise<vo
     // Branch doesn't exist yet — createSandbox will create it from current HEAD.
   }
   if (branchExists) {
+    let prState: OpenPRState;
     try {
-      git(['rebase', rebaseTarget, branch], { stdio: 'pipe' });
-      // git rebase <upstream> <branch> checks out <branch> into the working tree.
-      // Return to the base ref so the SDK can create a fresh worktree for the branch.
-      if (baseBranch !== 'main') {
-        git(['checkout', '--detach', `origin/${baseBranch}`], { stdio: 'pipe' });
-      } else {
-        execSync('git checkout main', { encoding: 'utf8', stdio: 'pipe' });
-      }
-      console.log(`${branch} rebased onto ${baseBranch}.`);
+      prState = findOpenPR(issueNumber);
     } catch {
+      // gh CLI unavailable or failed — assume an open PR exists to avoid
+      // resetting a PR branch to main due to a transient failure.
+      console.warn(`findOpenPR failed for issue #${issueNumber} — assuming open PR, skipping rebase.`);
+      prState = 'open';
+    }
+
+    if (prState === 'open') {
+      // Non-conflicting open PR — fetch the latest remote tip and reset the local
+      // branch to match it.  FETCH_HEAD refers to exactly what was just fetched,
+      // avoiding any ambiguity about whether the remote-tracking ref is current.
+      // HEAD is already at the base ref (lines ~399-408); git branch -f does not
+      // move HEAD, so no checkout is needed here.
+      // Fetch failure propagates — we cannot satisfy "start from origin" without the
+      // remote tip; the run fails and the issue is re-queued.
+      git(['fetch', 'origin', branch], { stdio: 'pipe' });
+      git(['branch', '-f', branch, 'FETCH_HEAD'], { stdio: 'pipe' });
+      console.log(`${branch} has an open PR — reset local branch to origin/${branch}.`);
+    } else if (prState === 'conflicting') {
+      // CONFLICTING open PR (re-queued by the conflict-watcher for rebase resolution):
+      // incorporate any remote commits first, then attempt the rebase so the conflict
+      // can be resolved.  Fetch failure propagates for the same reason as the 'open' path.
+      // If the rebase conflicts, abort and throw — do NOT reset the branch to base,
+      // because that would discard the PR's commits.
+      git(['fetch', 'origin', branch], { stdio: 'pipe' });
+      git(['branch', '-f', branch, 'FETCH_HEAD'], { stdio: 'pipe' });
       try {
-        execSync('git rebase --abort', { encoding: 'utf8', stdio: 'pipe' });
+        git(['rebase', rebaseTarget, branch], { stdio: 'pipe' });
+        if (baseBranch !== 'main') {
+          git(['checkout', '--detach', `origin/${baseBranch}`], { stdio: 'pipe' });
+        } else {
+          execSync('git checkout main', { encoding: 'utf8', stdio: 'pipe' });
+        }
+        console.log(`${branch} (CONFLICTING PR) rebased onto ${baseBranch}.`);
       } catch {
-        // Rebase may have already been aborted or not started cleanly.
+        try {
+          execSync('git rebase --abort', { encoding: 'utf8', stdio: 'pipe' });
+        } catch {
+          // Rebase may have already been aborted or not started cleanly.
+        }
+        throw new Error(
+          `Rebase conflict on ${branch} (CONFLICTING open PR) — aborted; branch preserved for manual resolution.`,
+        );
       }
-      if (baseBranch !== 'main') {
-        git(['checkout', '--detach', '--force', `origin/${baseBranch}`], { stdio: 'pipe' });
-      } else {
-        execSync('git checkout -f main', { encoding: 'utf8', stdio: 'pipe' });
+    }
+
+    if (prState === 'none') {
+      // No open PR — rebase onto the base. If rebase conflicts (squash-merged commits
+      // or amended parent), reset to the base and start fresh.
+      try {
+        git(['rebase', rebaseTarget, branch], { stdio: 'pipe' });
+        // git rebase <upstream> <branch> checks out <branch> into the working tree.
+        // Return to the base ref so the SDK can create a fresh worktree for the branch.
+        if (baseBranch !== 'main') {
+          git(['checkout', '--detach', `origin/${baseBranch}`], { stdio: 'pipe' });
+        } else {
+          execSync('git checkout main', { encoding: 'utf8', stdio: 'pipe' });
+        }
+        console.log(`${branch} rebased onto ${baseBranch}.`);
+      } catch {
+        try {
+          execSync('git rebase --abort', { encoding: 'utf8', stdio: 'pipe' });
+        } catch {
+          // Rebase may have already been aborted or not started cleanly.
+        }
+        if (baseBranch !== 'main') {
+          git(['checkout', '--detach', '--force', `origin/${baseBranch}`], { stdio: 'pipe' });
+        } else {
+          execSync('git checkout -f main', { encoding: 'utf8', stdio: 'pipe' });
+        }
+        git(['branch', '-f', branch, rebaseTarget], { stdio: 'pipe' });
+        console.log(`${branch} had rebase conflicts — reset to ${baseBranch}.`);
       }
-      git(['branch', '-f', branch, rebaseTarget], { stdio: 'pipe' });
-      console.log(`${branch} had rebase conflicts — reset to ${baseBranch}.`);
     }
   }
 

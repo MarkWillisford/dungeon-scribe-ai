@@ -39,6 +39,18 @@ module.exports = {
       },
       setupFiles: ['<rootDir>/jest.setup.ts'],
     },
+    // Sandcastle script helpers — plain Node, no React Native deps
+    {
+      displayName: 'sandcastle',
+      preset: 'ts-jest',
+      testEnvironment: 'node',
+      roots: ['<rootDir>/__tests__/sandcastle'],
+      testMatch: ['<rootDir>/__tests__/sandcastle/**/*.test.ts'],
+      transform: {
+        '^.+\\.tsx?$': ['ts-jest', { isolatedModules: true }],
+      },
+      moduleFileExtensions: ['ts', 'js', 'json'],
+    },
     // Component tests — ts-jest with React Native mocks
     {
       ...sharedConfig,
